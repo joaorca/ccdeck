@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  title:       main
+  description: Settings of the ccdeck widget (read by Plasma as Plasmoid.configuration)
+  author:      João R C Almeida
+  created:     2026-11-28
+  type:        read
+  usage:       loaded by Plasma
+-->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+      http://www.kde.org/standards/kcfg/1.0/kcfg.xsd" >
+  <kcfgfile name=""/>
+
+  <group name="General">
+    <entry name="language" type="String">
+      <label>Language of the texts: "system" (the Plasma language), "en" or "pt_BR".</label>
+      <default>system</default>
+    </entry>
+    <entry name="sharedAccounts" type="String">
+      <label>Accounts shared with other people: e-mails or names, separated by commas.</label>
+      <default></default>
+    </entry>
+  </group>
+</kcfg>

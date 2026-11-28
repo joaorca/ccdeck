@@ -1,0 +1,430 @@
+"""Tests of the widget JavaScript (package/contents/ui/logic.js and translations.js) in the Qt engine of Plasma.
+
+Runs in QQmlEngine (a QJSEngine with the Qt object: Qt.locale and the locale formats of Date) under a
+QCoreApplication, with the system PyQt6 (python3-pyqt6); skipped without it. The local time zone is UTC here, so the
+dates and times below do not depend on the machine.
+
+Specification of logic.js (".pragma library", with '.import "translations.js" as Tr'). Pure functions: no root, no
+Plasmoid, no Date.now(); the clock comes in "now" (milliseconds, like Date.now()) and the language in "lang" ("en" or
+"pt_BR"). An account is a card of the ccdeck_data.py contract.
+
+    alertDecision(account, alerted, highPct)
+        -> {alerted: {<id>: true, ...}, crossed: [{key: "fiveHour" | "sevenDay", pct: <number>}, ...]}
+        account: the active account (or null); alerted: the "alerted" of the previous call ({} at the start);
+        highPct: limit of the alert, default 80. For each window ("fiveHour" then "sevenDay"):
+        pct >= highPct: the id goes in "alerted"; it goes in "crossed" only if it was not in the previous "alerted".
+        pct null or window missing: the id stays as it was (kept if it was there).
+        pct < highPct: the id leaves. Null account or static account (Codex): crossed [] (no alert).
+        The ids are opaque to the caller; only ids of the given account are kept.
+    suggestion(accounts, highPct)
+        -> the account with rank 1, or null when it should not be suggested: it is active, it has free === null,
+        or its 5-hour or 7-day pct is >= highPct (default 80).
+    loginLabel(login, lang) -> "login expired" | "login %1h" (at least 1) | "login %1d" (whole days, rounded down)
+    countdown(iso, lang, now) -> "%1d %2h" | "%1h %2m" | "%1m"; "0m" when the time has passed
+    resetText(info, lang, now)
+        -> "no open window" without info, without resetsAt or with resetsAt <= now;
+        "HH:mm (in <countdown>)" when the reset is today; else "<date and time> (in <countdown>)"
+    cardTip(account, lang, now) -> tooltip of the card, the same text the widget shows today, plus
+        "Login expired %1" when login.days < 0, and no "null" when free is null.
+
+translations.js keeps resolve, tr, errorText, localeName and dateFormat, and the ERRORS and CATALOG tables. The
+timeout message has no number: "ccswap took too long. Refresh to check the active account".
+"""
+import json
+import os
+from pathlib import Path
+import re
+import time
+import unittest
+
+try:
+    from PyQt6.QtCore import QCoreApplication, QMetaObject, Qt, QUrl, Q_ARG, Q_RETURN_ARG
+    from PyQt6.QtQml import QQmlComponent, QQmlEngine
+except ImportError:  # no PyQt6: the whole module is skipped
+    QQmlEngine = None
+
+UI = Path(__file__).resolve().parent.parent / "package" / "contents" / "ui"
+CONTENTS = UI.parent
+LOGIC = UI / "logic.js"
+TRANSLATIONS = UI / "translations.js"
+
+# fixed clock: 2026-11-28 12:00 UTC (Saturday)
+NOW = 1795867200000
+assert time.strftime("%Y-%m-%d %H:%M", time.gmtime(NOW / 1000)) == "2026-11-28 12:00"
+
+ENGINE = None
+APP = None
+
+
+def setUpModule():
+    global ENGINE, APP
+    if QQmlEngine is None:
+        return
+    os.environ["TZ"] = "UTC"
+    time.tzset()
+    APP = QCoreApplication.instance() or QCoreApplication([])
+    ENGINE = QQmlEngine()
+
+
+class Script:
+    """One .js file of the widget loaded in the QML engine; call(name, *args) runs one of its functions."""
+
+    def __init__(self, path):
+        url = QUrl.fromLocalFile(str(path)).toString()
+        source = f"""
+import QtQml
+import "{url}" as S
+QtObject {{
+    function call(name, args) {{
+        try {{
+            var value = S[name].apply(null, JSON.parse(args));
+            return JSON.stringify({{value: value === undefined ? null : value}});
+        }} catch (error) {{
+            return JSON.stringify({{error: String(error)}});
+        }}
+    }}
+    function get(name) {{ return JSON.stringify(S[name]); }}
+}}
+"""
+        component = QQmlComponent(ENGINE)
+        component.setData(source.encode(), QUrl.fromLocalFile(str(path.parent / "test-harness.qml")))
+        self.errors = [e.toString() for e in component.errors()]
+        self.obj = component.create() if not self.errors else None
+        self.component = component  # keeps it alive
+
+    def invoke(self, method, *args):
+        return QMetaObject.invokeMethod(self.obj, method, Qt.ConnectionType.DirectConnection,
+                                        Q_RETURN_ARG("QVariant"), *[Q_ARG("QVariant", a) for a in args])
+
+    def call(self, name, *args):
+        reply = json.loads(self.invoke("call", name, json.dumps(list(args))))
+        if "error" in reply:
+            raise AssertionError(f"{name}{args!r} raised in JavaScript: {reply['error']}")
+        return reply["value"]
+
+    def get(self, name):
+        text = self.invoke("get", name)
+        return None if text is None else json.loads(text)
+
+
+def iso(minutes):
+    """UTC ISO date so many minutes after NOW."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW / 1000 + minutes * 60))
+
+
+def card(**kw):
+    """A Claude card as ccdeck_data.py writes it; kw replaces the fields."""
+    data = {"kind": "claude", "number": 1, "name": "team-1", "email": "team-1@example.com", "active": False,
+            "shared": False, "rank": 2, "free": 66,
+            "fiveHour": {"pct": 40, "resetsAt": "2026-11-28T15:30:00Z"},
+            "sevenDay": {"pct": 34, "resetsAt": "2026-12-02T08:00:00Z", "expected": 50, "overPace": False},
+            "login": {"days": 26.5, "expiresAt": "2026-12-25T08:00:00Z"}}
+    data.update(kw)
+    return data
+
+
+CODEX = {"kind": "codex", "name": "Codex", "static": True, "active": False,
+         "seenAt": "2026-11-20T15:30:00Z",
+         "fiveHour": {"pct": 0, "resetsAt": None},
+         "sevenDay": {"pct": 10, "resetsAt": "2026-12-01T00:00:00Z", "expected": None, "overPace": False}}
+
+
+@unittest.skipUnless(QQmlEngine is not None, "PyQt6 (python3-pyqt6) is not installed")
+class JsTestCase(unittest.TestCase):
+    path = None
+
+    def setUp(self):
+        if not self.path.exists():
+            self.fail(f"{self.path.relative_to(CONTENTS.parent.parent)} does not exist")
+        self.js = Script(self.path)
+        if self.js.errors:
+            self.fail(f"{self.path.name} does not load: {self.js.errors}")
+
+
+class AlertTest(JsTestCase):
+    """The decision of the 80% notification."""
+    path = LOGIC
+
+    def active(self, p5, p7, email="team-1@example.com"):
+        return card(email=email, active=True, fiveHour={"pct": p5, "resetsAt": iso(60)},
+                    sevenDay={"pct": p7, "resetsAt": iso(3000), "expected": 50, "overPace": False})
+
+    def sequence(self, readings, high=None):
+        """Number of windows crossed at each reading (p5, p7) of the same active account."""
+        alerted, counts = {}, []
+        for p5, p7 in readings:
+            args = [self.active(p5, p7), alerted] + ([high] if high is not None else [])
+            decision = self.js.call("alertDecision", *args)
+            alerted = decision["alerted"]
+            counts.append(len(decision["crossed"]))
+        return counts
+
+    def test_once_per_crossing(self):
+        self.assertEqual(self.sequence([(85, 10), (86, 10), (90, 10)]), [1, 0, 0])
+
+    def test_again_only_after_falling_below_80(self):
+        self.assertEqual(self.sequence([(85, 10), (79, 10), (81, 10)]), [1, 0, 1])
+
+    def test_null_pct_keeps_the_key(self):
+        # 85, 86, null, 87 is one notification, not two
+        self.assertEqual(self.sequence([(85, 10), (86, 10), (None, 10), (87, 10)]), [1, 0, 0, 0])
+
+    def test_missing_window_keeps_the_key(self):
+        alerted = self.js.call("alertDecision", self.active(85, 10), {})["alerted"]
+        account = self.active(85, 10)
+        del account["fiveHour"]
+        alerted = self.js.call("alertDecision", account, alerted)["alerted"]
+        self.assertEqual(self.js.call("alertDecision", self.active(88, 10), alerted)["crossed"], [])
+
+    def test_80_alerts_79_does_not(self):
+        self.assertEqual(self.sequence([(79, 79)]), [0])
+        self.assertEqual(self.sequence([(80, 10)]), [1])
+        self.assertEqual(self.sequence([(10, 80)]), [1])
+
+    def test_crossed_lists_both_windows_in_order(self):
+        decision = self.js.call("alertDecision", self.active(85, 92), {})
+        self.assertEqual(decision["crossed"], [{"key": "fiveHour", "pct": 85}, {"key": "sevenDay", "pct": 92}])
+
+    def test_each_window_on_its_own(self):
+        self.assertEqual(self.sequence([(85, 10), (85, 90), (10, 90)]), [1, 1, 0])
+
+    def test_skips_codex(self):
+        codex = dict(CODEX, fiveHour={"pct": 95, "resetsAt": iso(60)})
+        self.assertEqual(self.js.call("alertDecision", codex, {})["crossed"], [])
+
+    def test_no_active_account(self):
+        self.assertEqual(self.js.call("alertDecision", None, {})["crossed"], [])
+
+    def test_other_account_alerts_on_its_own(self):
+        alerted = self.js.call("alertDecision", self.active(85, 10), {})["alerted"]
+        other = self.active(85, 10, email="team-2@example.com")
+        self.assertEqual(len(self.js.call("alertDecision", other, alerted)["crossed"]), 1)
+
+    def test_limit_comes_from_the_caller(self):
+        # highPct is the readonly property of main.qml
+        self.assertEqual(self.sequence([(85, 10), (91, 10)], high=90), [0, 1])
+
+
+class SuggestionTest(JsTestCase):
+    """The notification suggests the #1 only if it can be used."""
+    path = LOGIC
+
+    def accounts(self, **first):
+        return [card(name="active", email="active@example.com", active=True, rank=3),
+                card(name="first", email="first@example.com", rank=1, **first),
+                card(name="second", email="second@example.com", rank=2)]
+
+    def suggested(self, accounts, *high):
+        value = self.js.call("suggestion", accounts, *high)
+        return value and value["name"]
+
+    def test_suggests_the_first(self):
+        self.assertEqual(self.suggested(self.accounts()), "first")
+
+    def test_not_when_first_is_active(self):
+        accounts = self.accounts(active=True)
+        accounts[0]["active"] = False
+        self.assertIsNone(self.suggested(accounts))
+
+    def test_not_when_free_is_null(self):
+        self.assertIsNone(self.suggested(self.accounts(free=None)))
+
+    def test_not_when_seven_day_at_80(self):
+        week = {"pct": 80, "resetsAt": iso(3000), "expected": 50, "overPace": True}
+        self.assertIsNone(self.suggested(self.accounts(sevenDay=week, free=20)))
+
+    def test_seven_day_at_79(self):
+        week = {"pct": 79, "resetsAt": iso(3000), "expected": 50, "overPace": True}
+        self.assertEqual(self.suggested(self.accounts(sevenDay=week, free=21)), "first")
+
+    def test_not_when_five_hour_at_80(self):
+        self.assertIsNone(self.suggested(self.accounts(fiveHour={"pct": 80, "resetsAt": iso(60)})))
+
+    def test_five_hour_at_79(self):
+        self.assertEqual(self.suggested(self.accounts(fiveHour={"pct": 79, "resetsAt": iso(60)})), "first")
+
+    def test_no_first(self):
+        self.assertIsNone(self.suggested([card(rank=2), card(rank=3)]))
+
+    def test_limit_comes_from_the_caller(self):
+        five = {"pct": 85, "resetsAt": iso(60)}
+        self.assertEqual(self.suggested(self.accounts(fiveHour=five), 90), "first")
+
+
+class LabelTest(JsTestCase):
+    """Texts of the card in en and pt_BR."""
+    path = LOGIC
+
+    def test_login_label(self):
+        cases = [(-0.5, "login expired", "login vencido"), (0.4, "login 9h", "login 9h"),
+                 (0.01, "login 1h", "login 1h"), (1.5, "login 1d", "login 1d"), (6.2, "login 6d", "login 6d")]
+        for days, en, pt in cases:
+            with self.subTest(days=days):
+                login = {"days": days, "expiresAt": iso(days * 1440)}
+                self.assertEqual(self.js.call("loginLabel", login, "en"), en)
+                self.assertEqual(self.js.call("loginLabel", login, "pt_BR"), pt)
+
+    def test_countdown(self):
+        cases = [(3 * 1440 + 12 * 60 + 5, "3d 12h"), (4 * 60 + 15, "4h 15m"), (12.5, "12m"), (0, "0m"), (-30, "0m")]
+        for minutes, text in cases:
+            with self.subTest(minutes=minutes):
+                self.assertEqual(self.js.call("countdown", iso(minutes), "en", NOW), text)
+                self.assertEqual(self.js.call("countdown", iso(minutes), "pt_BR", NOW), text)
+
+    def test_reset_text_without_window(self):
+        for info in (None, {"pct": 0, "resetsAt": None}):
+            with self.subTest(info=info):
+                self.assertEqual(self.js.call("resetText", info, "en", NOW), "no open window")
+                self.assertEqual(self.js.call("resetText", info, "pt_BR", NOW), "sem janela aberta")
+
+    def test_reset_text_today(self):
+        info = {"pct": 40, "resetsAt": "2026-11-28T15:30:00Z"}
+        self.assertEqual(self.js.call("resetText", info, "en", NOW), "15:30 (in 3h 30m)")
+        self.assertEqual(self.js.call("resetText", info, "pt_BR", NOW), "15:30 (em 3h 30m)")
+
+    def test_reset_text_other_day(self):
+        info = {"pct": 34, "resetsAt": "2026-12-02T08:00:00Z"}
+        self.assertEqual(self.js.call("resetText", info, "en", NOW), "Dec 2, 08:00 (in 3d 20h)")
+        self.assertEqual(self.js.call("resetText", info, "pt_BR", NOW), "02/12 08:00 (em 3d 20h)")
+
+    def test_reset_text_past_is_no_window(self):
+        # a reset already past is a closed window
+        for resets in (iso(-5), iso(0)):
+            with self.subTest(resetsAt=resets):
+                info = {"pct": 90, "resetsAt": resets}
+                self.assertEqual(self.js.call("resetText", info, "en", NOW), "no open window")
+
+
+class CardTipTest(JsTestCase):
+    path = LOGIC
+
+    def tip(self, account, lang):
+        return self.js.call("cardTip", account, lang, NOW)
+
+    def test_claude_account(self):
+        self.assertEqual(self.tip(card(), "en"),
+                         "Click to activate team-1 · Suggestion: #2 · 66% · 5h: 15:30 (in 3h 30m)"
+                         " · 7d: Dec 2, 08:00 (in 3d 20h) · Pace: 50% of the week has passed"
+                         " · Login expires Dec 25, 08:00")
+        self.assertEqual(self.tip(card(), "pt_BR"),
+                         "Clique para ativar team-1 · Sugestão: 2º · 66% · 5h: 15:30 (em 3h 30m)"
+                         " · 7d: 02/12 08:00 (em 3d 20h) · Ritmo: 50% da semana já passou"
+                         " · Login vence em 25/12 08:00")
+
+    def test_active_shared_without_pace_and_login(self):
+        week = {"pct": 34, "resetsAt": "2026-12-02T08:00:00Z", "expected": None, "overPace": False}
+        account = card(active=True, shared=True, rank=1, sevenDay=week, login=None)
+        self.assertEqual(self.tip(account, "en"),
+                         "Active account · Shared with other people: do not let it reach 100%"
+                         " · Suggestion: #1 · 66% · 5h: 15:30 (in 3h 30m) · 7d: Dec 2, 08:00 (in 3d 20h)")
+        self.assertEqual(self.tip(account, "pt_BR"),
+                         "Conta ativa · Compartilhada com outras pessoas: não deixar chegar a 100%"
+                         " · Sugestão: 1º · 66% · 5h: 15:30 (em 3h 30m) · 7d: 02/12 08:00 (em 3d 20h)")
+
+    def test_login_expired(self):
+        # a date already past is not "expires"
+        account = card(login={"days": -0.5, "expiresAt": "2026-11-28T00:00:00Z"})
+        self.assertTrue(self.tip(account, "en").endswith(" · Login expired Nov 28, 00:00"), self.tip(account, "en"))
+        self.assertTrue(self.tip(account, "pt_BR").endswith(" · Login venceu em 28/11 00:00"),
+                        self.tip(account, "pt_BR"))
+
+    def test_codex(self):
+        self.assertEqual(self.tip(CODEX, "en"),
+                         "Codex · Data from the last session (Nov 20, 15:30) · 5h: no open window"
+                         " · 7d: Dec 1, 00:00 (in 2d 12h)")
+        self.assertEqual(self.tip(CODEX, "pt_BR"),
+                         "Codex · Dados da última sessão (20/11 15:30) · 5h: sem janela aberta"
+                         " · 7d: 01/12 00:00 (em 2d 12h)")
+
+    def test_free_null(self):
+        account = card(free=None, rank=5, sevenDay={"pct": None, "resetsAt": None, "expected": None,
+                                                    "overPace": False})
+        for lang in ("en", "pt_BR"):
+            with self.subTest(lang=lang):
+                tip = self.tip(account, lang)
+                for bad in ("null", "undefined", "NaN"):
+                    self.assertNotIn(bad, tip)
+
+
+def tr_keys():
+    """English texts passed as literals to Tr.tr(lang, "...") in the QML and JS of the widget, with the file."""
+    keys = []
+    files = [f for f in sorted(CONTENTS.rglob("*")) if f.suffix in (".qml", ".js") and f.name != "translations.js"]
+    for file in files:
+        text = file.read_text(encoding="utf-8")
+        for match in re.finditer(r"\bTr\.tr\(", text):
+            # skip the first argument (it may have parentheses), up to the comma at depth 0
+            i, depth = match.end(), 0
+            while i < len(text) and not (text[i] == "," and depth == 0):
+                depth += {"(": 1, ")": -1}.get(text[i], 0)
+                i += 1
+            literal = re.match(r'\s*("(?:[^"\\]|\\.)*")', text[i + 1:])
+            if literal:
+                keys.append((file.name, json.loads(literal.group(1))))
+    return keys
+
+
+class TranslationTest(JsTestCase):
+    """Every English text has pt_BR, the %n match, resolve, errorText and dateFormat."""
+    path = TRANSLATIONS
+
+    def test_every_key_used_has_pt_br(self):
+        catalog = self.js.get("CATALOG")["pt_BR"]
+        keys = tr_keys()
+        self.assertGreater(len(keys), 40)
+        used = [(name, key) for name, key in keys] + [("ERRORS", v) for v in self.js.get("ERRORS").values()]
+        missing = sorted({f"{name}: {key}" for name, key in used if key not in catalog})
+        self.assertEqual(missing, [])
+
+    def test_placeholders_match(self):
+        for key, value in self.js.get("CATALOG")["pt_BR"].items():
+            with self.subTest(key=key):
+                self.assertEqual(sorted(re.findall(r"%\d", key)), sorted(re.findall(r"%\d", value)))
+
+    def test_resolve(self):
+        cases = [(("system", ["pt-BR"]), "pt_BR"), (("system", ["fr"]), "en"), (("system", []), "en"),
+                 (("system", ["fr", "pt-PT"]), "pt_BR"), (("system", ["en-US", "pt-BR"]), "en"),
+                 (("en", ["pt-BR"]), "en"), (("pt_BR", ["en-US"]), "pt_BR"), ((None, None), "en")]
+        for args, lang in cases:
+            with self.subTest(args=args):
+                self.assertEqual(self.js.call("resolve", *args), lang)
+
+    def test_error_text_with_detail_in_the_text(self):
+        self.assertEqual(self.js.call("errorText", "en", "not_found", "x@example.com"),
+                         "Account x@example.com was not found in ccswap.")
+        self.assertEqual(self.js.call("errorText", "pt_BR", "not_found", "x@example.com"),
+                         "Conta x@example.com não encontrada no ccswap.")
+
+    def test_error_text_with_detail_after_a_colon(self):
+        self.assertEqual(self.js.call("errorText", "en", "ccswap_failed", "boom"), "ccswap list failed: boom")
+        self.assertEqual(self.js.call("errorText", "pt_BR", "ccswap_failed", "boom"), "O ccswap list falhou: boom")
+
+    def test_error_text_without_detail(self):
+        self.assertEqual(self.js.call("errorText", "en", "ccswap_failed", ""), "ccswap list failed.")
+        self.assertEqual(self.js.call("errorText", "en", "ccswap_failed", None), "ccswap list failed.")
+
+    def test_error_text_unknown_code(self):
+        self.assertEqual(self.js.call("errorText", "en", "bogus", ""), "Could not read the accounts.")
+
+    def test_timeout_without_number(self):
+        # list 40 s, switch 90 s; the message does not say a number
+        en = self.js.call("errorText", "en", "timeout", "")
+        pt = self.js.call("errorText", "pt_BR", "timeout", "")
+        self.assertEqual(en, "ccswap took too long. Refresh to check the active account.")
+        self.assertNotRegex(pt, r"\d")
+        self.assertNotEqual(pt, en)
+
+    def test_date_format(self):
+        self.assertEqual(self.js.call("dateFormat", "en", False), "MMM d")
+        self.assertEqual(self.js.call("dateFormat", "en", True), "MMM d, HH:mm")
+        self.assertEqual(self.js.call("dateFormat", "pt_BR", False), "dd/MM")
+        self.assertEqual(self.js.call("dateFormat", "pt_BR", True), "dd/MM HH:mm")
+        self.assertEqual(self.js.call("dateFormat", "fr", False), "MMM d")
+
+    def test_locale_name(self):
+        self.assertEqual(self.js.call("localeName", "pt_BR"), "pt_BR")
+        self.assertEqual(self.js.call("localeName", "fr"), "en_US")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,213 @@
+{
+ "accounts": [
+  {
+   "kind": "claude",
+   "number": 1,
+   "name": "personal",
+   "email": "personal@example.com",
+   "active": false,
+   "shared": false,
+   "rank": 2,
+   "free": 100,
+   "fiveHour": {
+    "pct": 0,
+    "resetsAt": null
+   },
+   "sevenDay": {
+    "pct": 0,
+    "resetsAt": "2026-12-02T08:00:00Z",
+    "expected": 50,
+    "overPace": false
+   },
+   "login": {
+    "days": 26.51,
+    "expiresAt": "2026-12-25T08:35:54Z"
+   }
+  },
+  {
+   "kind": "claude",
+   "number": 2,
+   "name": "team-2",
+   "email": "team-2@example.com",
+   "active": false,
+   "shared": false,
+   "rank": 3,
+   "free": 98,
+   "fiveHour": {
+    "pct": 0,
+    "resetsAt": null
+   },
+   "sevenDay": {
+    "pct": 2,
+    "resetsAt": "2026-12-03T00:59:59Z",
+    "expected": 40,
+    "overPace": false
+   },
+   "login": {
+    "days": 25.12,
+    "expiresAt": "2026-12-23T23:20:26Z"
+   }
+  },
+  {
+   "kind": "claude",
+   "number": 3,
+   "name": "team-6",
+   "email": "team-6@example.com",
+   "active": false,
+   "shared": false,
+   "rank": 4,
+   "free": 100,
+   "fiveHour": {
+    "pct": 0,
+    "resetsAt": null
+   },
+   "sevenDay": {
+    "pct": 0,
+    "resetsAt": "2026-12-03T13:59:59Z",
+    "expected": 32,
+    "overPace": false
+   },
+   "login": {
+    "days": 11.85,
+    "expiresAt": "2026-12-10T16:56:18Z"
+   }
+  },
+  {
+   "kind": "claude",
+   "number": 4,
+   "name": "team-5",
+   "email": "team-5@example.com",
+   "active": false,
+   "shared": false,
+   "rank": 5,
+   "free": 100,
+   "fiveHour": {
+    "pct": 0,
+    "resetsAt": null
+   },
+   "sevenDay": {
+    "pct": 0,
+    "resetsAt": "2026-12-03T17:00:00Z",
+    "expected": 30,
+    "overPace": false
+   },
+   "login": {
+    "days": 4.36,
+    "expiresAt": "2026-12-03T05:04:37Z"
+   }
+  },
+  {
+   "kind": "claude",
+   "number": 5,
+   "name": "team-1",
+   "email": "team-1@example.com",
+   "active": false,
+   "shared": false,
+   "rank": 7,
+   "free": 80,
+   "fiveHour": {
+    "pct": 0,
+    "resetsAt": null
+   },
+   "sevenDay": {
+    "pct": 20,
+    "resetsAt": "2026-12-04T15:00:00Z",
+    "expected": 17,
+    "overPace": false
+   },
+   "login": {
+    "days": 25.52,
+    "expiresAt": "2026-12-24T08:47:53Z"
+   }
+  },
+  {
+   "kind": "claude",
+   "number": 6,
+   "name": "team-4",
+   "email": "team-4@example.com",
+   "active": false,
+   "shared": false,
+   "rank": 6,
+   "free": 98,
+   "fiveHour": {
+    "pct": 0,
+    "resetsAt": null
+   },
+   "sevenDay": {
+    "pct": 2,
+    "resetsAt": "2026-12-04T16:59:59Z",
+    "expected": 16,
+    "overPace": false
+   },
+   "login": {
+    "days": 3.62,
+    "expiresAt": "2026-12-02T11:21:05Z"
+   }
+  },
+  {
+   "kind": "claude",
+   "number": 7,
+   "name": "team-3",
+   "email": "team-3@example.com",
+   "active": true,
+   "shared": false,
+   "rank": 1,
+   "free": 54,
+   "fiveHour": {
+    "pct": 9,
+    "resetsAt": "2026-11-28T22:40:00Z"
+   },
+   "sevenDay": {
+    "pct": 46,
+    "resetsAt": "2026-11-29T07:00:00Z",
+    "expected": 94,
+    "overPace": false
+   },
+   "login": {
+    "days": 28.42,
+    "expiresAt": "2026-12-27T06:24:37Z"
+   }
+  },
+  {
+   "kind": "claude",
+   "number": 8,
+   "name": "shared",
+   "email": "shared@example.com",
+   "active": false,
+   "shared": true,
+   "rank": 8,
+   "free": 67,
+   "fiveHour": {
+    "pct": 86,
+    "resetsAt": "2026-11-28T23:00:00Z"
+   },
+   "sevenDay": {
+    "pct": 33,
+    "resetsAt": "2026-11-28T21:00:00Z",
+    "expected": 100,
+    "overPace": false
+   },
+   "login": {
+    "days": 24.55,
+    "expiresAt": "2026-12-23T09:34:04Z"
+   }
+  },
+  {
+   "kind": "codex",
+   "name": "Codex",
+   "static": true,
+   "active": false,
+   "seenAt": "2026-11-12T16:35:20Z",
+   "fiveHour": {
+    "pct": 0,
+    "resetsAt": null
+   },
+   "sevenDay": {
+    "pct": 0,
+    "resetsAt": null,
+    "expected": null,
+    "overPace": false
+   }
+  }
+ ]
+}

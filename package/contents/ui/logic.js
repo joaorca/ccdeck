@@ -1,0 +1,133 @@
+.pragma library
+.import "translations.js" as Tr
+// =============================================================
+// title:       logic
+// description: Decisions and texts of the ccdeck cards (alert, suggestion, badges, countdowns, tooltip), as pure
+//              functions that can be tested without Plasma
+// author:      João R C Almeida
+// created:     2026-11-28
+// type:        read
+// usage:       import "logic.js" as Logic, then Logic.cardTip(account, lang, Date.now())
+// =============================================================
+//
+// No root, no Plasmoid and no Date.now() here: the language comes in "lang" ("en" or "pt_BR"), the clock in "now"
+// (milliseconds, like Date.now()) and the limits from the readonly properties of main.qml. An account is a card of
+// the ccdeck_data.py output.
+
+// Alert of the active account at highPct (default 80), once per crossing of each window. alerted is the "alerted" of
+// the previous call ({} at the start). Returns {alerted, crossed: [{key, pct}]}: a window at highPct or more is
+// alerted, and crossed only if it was not alerted before; under highPct it leaves; with pct null or missing it stays
+// as it was (a reading without data does not alert again later).
+function alertDecision(account, alerted, highPct) {
+    var limit = highPct === undefined || highPct === null ? 80 : highPct;
+    var previous = alerted || {};
+    var next = {};
+    var crossed = [];
+    if (!account || account.static)
+        return { alerted: next, crossed: crossed };
+    var keys = ["fiveHour", "sevenDay"];
+    for (var i = 0; i < keys.length; i++) {
+        var key = keys[i];
+        var id = account.email + "/" + key;
+        var pct = account[key] ? account[key].pct : null;
+        if (pct === null || pct === undefined) {
+            if (previous[id])
+                next[id] = true;
+        } else if (pct >= limit) {
+            next[id] = true;
+            if (!previous[id])
+                crossed.push({ key: key, pct: pct });
+        }
+    }
+    return { alerted: next, crossed: crossed };
+}
+
+// Account to suggest: the one with rank 1, or null when it should not be suggested: it is the active one, it is out
+// of the suggestion (free null) or its 5-hour or 7-day usage is at highPct (default 80) or more. A null pct does not
+// block: in the 5-hour window it means no open window.
+function suggestion(accounts, highPct) {
+    var limit = highPct === undefined || highPct === null ? 80 : highPct;
+    var first = null;
+    for (var i = 0; i < (accounts || []).length; i++) {
+        if (accounts[i].rank === 1) {
+            first = accounts[i];
+            break;
+        }
+    }
+    if (!first || first.active || first.free === null || first.free === undefined)
+        return null;
+    var high = function (window) {
+        return !!window && window.pct !== null && window.pct !== undefined && window.pct >= limit;
+    };
+    return high(first.fiveHour) || high(first.sevenDay) ? null : first;
+}
+
+// login badge: "login expired", "login 9h" (at least 1) or "login 6d" (whole days)
+function loginLabel(login, lang) {
+    if (login.days < 0)
+        return Tr.tr(lang, "login expired");
+    if (login.days < 1)
+        return Tr.tr(lang, "login %1h", [Math.max(1, Math.floor(login.days * 24))]);
+    return Tr.tr(lang, "login %1d", [Math.floor(login.days)]);
+}
+
+// position in the suggestion: "#2" / "2º"
+function rankLabel(rank, lang) {
+    return Tr.tr(lang, "#%1", [rank]);
+}
+
+// time left until a reset: "3d 12h", "4h 15m" or "12m"; "0m" when it has passed
+function countdown(iso, lang, now) {
+    var left = Math.max(0, Math.floor((Date.parse(iso) - now) / 60000)) || 0;
+    var days = Math.floor(left / 1440), hours = Math.floor(left % 1440 / 60), minutes = left % 60;
+    return days ? Tr.tr(lang, "%1d %2h", [days, hours])
+        : hours ? Tr.tr(lang, "%1h %2m", [hours, minutes]) : Tr.tr(lang, "%1m", [minutes]);
+}
+
+// date in the language: "Nov 12" / "12/11", or with the time, "Nov 12, 16:35" / "12/11 16:35"
+function formatDate(iso, lang, withTime) {
+    return new Date(iso).toLocaleString(Qt.locale(Tr.localeName(lang)), Tr.dateFormat(lang, withTime));
+}
+
+// a window without a reset, or with a reset already past, is closed
+function closed(info, now) {
+    return !info || !info.resetsAt || Date.parse(info.resetsAt) <= now;
+}
+
+// reset of a window for the tooltip: "Dec 2, 04:59 (in 3d 12h)", or only the time when it is today
+function resetText(info, lang, now) {
+    if (closed(info, now))
+        return Tr.tr(lang, "no open window");
+    var when = new Date(info.resetsAt);
+    var time = when.toDateString() === new Date(now).toDateString()
+        ? when.toLocaleTimeString(Qt.locale(Tr.localeName(lang)), "HH:mm") : formatDate(info.resetsAt, lang, true);
+    return time + " (" + Tr.tr(lang, "in %1", [countdown(info.resetsAt, lang, now)]) + ")";
+}
+
+// tooltip of a card
+function cardTip(a, lang, now) {
+    var windows = " · " + Tr.tr(lang, "5h: %1", [resetText(a.fiveHour, lang, now)])
+        + " · " + Tr.tr(lang, "7d: %1", [resetText(a.sevenDay, lang, now)]);
+    if (a.static)
+        return a.name + " · " + (a.seenAt ? Tr.tr(lang, "Data from the last session (%1)", [formatDate(a.seenAt, lang, true)])
+            : Tr.tr(lang, "Data from the last session")) + windows;
+    var pace = a.sevenDay && a.sevenDay.expected !== null && a.sevenDay.expected !== undefined
+        ? " · " + Tr.tr(lang, "Pace: %1% of the week has passed", [a.sevenDay.expected]) : "";
+    var place = a.free === null || a.free === undefined
+        ? Tr.tr(lang, "Not suggested: no usage data or login expired")
+        : Tr.tr(lang, "Suggestion: %1", [rankLabel(a.rank, lang) + " · " + a.free + "%"]);
+    var expiry = a.login ? [formatDate(a.login.expiresAt, lang, true)] : [];
+    var login = !a.login ? ""
+        : " · " + (a.login.days < 0 ? Tr.tr(lang, "Login expired %1", expiry) : Tr.tr(lang, "Login expires %1", expiry));
+    return (a.active ? Tr.tr(lang, "Active account") : Tr.tr(lang, "Click to activate %1", [a.name]))
+        + (a.shared ? " · " + Tr.tr(lang, "Shared with other people: do not let it reach 100%") : "")
+        + " · " + place + windows + pace + login;
+}
+
+// error detail for the widget: the last line that is not empty, up to 200 characters
+function lastLine(text) {
+    var lines = String(text === undefined || text === null ? "" : text).split("\n")
+        .map(function (line) { return line.trim(); })
+        .filter(function (line) { return line.length > 0; });
+    return lines.length ? lines[lines.length - 1].substring(0, 200) : "";
+}
