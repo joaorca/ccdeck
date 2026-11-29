@@ -34,12 +34,27 @@ Plasmoid, no Date.now(); the clock comes in "now" (milliseconds, like Date.now()
         "<used> credits used" without a limit, "Not read yet" with credits null.
     kiroSubtitle(account, lang) -> subtitle of the Kiro card: "<plan> · read <day>", or "Not read yet" when it was
         never read.
+    unbreakable(name) -> the name as shown on screen: every "-" becomes U+2011 (non-breaking hyphen), so that a text
+        that wraps never breaks inside a name; the rest stays as it is.
+    badgeLabel(kind, account, short, lang, highPct) -> text of a badge of a Claude card, long (short false) or short
+        (short true, when the name row of the card has no room for the long ones; the name is never cut):
+        "shared": "shared" / "compartilhada"; short "" (the badge shows an icon instead of a text).
+        "login": long loginLabel(account.login, lang); short without the word: "expired" / "vencido" when
+            login.days < 0, "%1h" under a day (at least 1, as loginLabel), else "%1d" (whole days, rounded down).
+        "first" (the badge of the #1): long "#1 · use" / "1º · usar" when suggestion([account], highPct) is the
+            account, else rankLabel(1); short rankLabel(1) ("#1" / "1º").
+        Any other kind: "". highPct as in suggestion (default 80).
+    pctColor(pct, highPct, midPct) -> "#rrggbb" (lowercase), the color of a percentage on the cards:
+        null or undefined -> "#aeb6be"; 0 -> "#aeb6be" (the gray of "—": both mean "nothing"); under midPct ->
+        "#5ee0a0"; under highPct -> "#ffce68"; else "#ff747b". The limits come from the caller (the readonly
+        properties of main.qml: 80 and 60).
     The numbers of the Kiro card are whole, in the format of the language ("1,820" / "1.820"); the days have no time
     ("Dec 1" / "01/12", the dateFormat without time). Codes of the problem: "kiro_timeout" ("kiro-cli took too long")
     and "kiro_failed" ("kiro-cli failed").
 
 translations.js keeps resolve, tr, errorText, localeName and dateFormat, and the ERRORS and CATALOG tables. The
-timeout message has no number: "ccswap took too long. Refresh to check the active account".
+timeout message has no number: "ccswap took too long. Refresh to check the active account". The short login badge of
+an expired login is the key "expired" ("vencido" in pt_BR).
 """
 import json
 import os
@@ -301,6 +316,99 @@ class SuggestionTest(JsTestCase):
         self.assertEqual(self.suggested(self.accounts(fiveHour=five), 90), "first")
 
 
+class PctColorTest(JsTestCase):
+    """Color of a percentage on the cards: 0% is gray, like "—"."""
+    path = LOGIC
+
+    def color(self, *args):
+        try:
+            return self.js.call("pctColor", *args)
+        except AssertionError as error:
+            if "of undefined" in str(error) and "apply" in str(error):
+                self.fail("logic.js has no function pctColor(pct, highPct, midPct)")
+            raise
+
+    def test_limits_of_main_qml(self):
+        cases = [(None, "#aeb6be"), (0, "#aeb6be"), (1, "#5ee0a0"), (59, "#5ee0a0"), (60, "#ffce68"),
+                 (79, "#ffce68"), (80, "#ff747b"), (100, "#ff747b")]
+        for pct, color in cases:
+            with self.subTest(pct=pct):
+                self.assertEqual(self.color(pct, 80, 60), color)
+
+    def test_limits_come_from_the_caller(self):
+        cases = [(0, "#aeb6be"), (69, "#5ee0a0"), (70, "#ffce68"), (89, "#ffce68"), (90, "#ff747b")]
+        for pct, color in cases:
+            with self.subTest(pct=pct):
+                self.assertEqual(self.color(pct, 90, 70), color)
+
+
+class UnbreakableTest(JsTestCase):
+    """A name on screen has no line break point at its hyphens."""
+    path = LOGIC
+
+    def test_hyphens(self):
+        for name, shown in (("shared-account-long-name", "shared\u2011account\u2011long\u2011name"),
+                            ("team-3", "team\u20113"), ("personal", "personal"), ("", "")):
+            with self.subTest(name=name):
+                self.assertEqual(self.js.call("unbreakable", name), shown)
+
+
+class BadgeLabelTest(JsTestCase):
+    """Texts of the badges of a Claude card, long and short, in en and pt_BR."""
+    path = LOGIC
+
+    def label(self, kind, account, short, lang, high=80):
+        try:
+            return self.js.call("badgeLabel", kind, account, short, lang, high)
+        except AssertionError as error:
+            if "of undefined" in str(error) and "apply" in str(error):
+                self.fail("logic.js has no function badgeLabel(kind, account, short, lang, highPct)")
+            raise
+
+    def check(self, kind, account, en, pt, high=80):
+        """en and pt: (long, short)."""
+        for lang, (long, short) in (("en", en), ("pt_BR", pt)):
+            with self.subTest(kind=kind, lang=lang):
+                self.assertEqual(self.label(kind, account, False, lang, high), long)
+                self.assertEqual(self.label(kind, account, True, lang, high), short)
+
+    def test_shared(self):
+        # short: no text, the badge shows an icon
+        self.check("shared", card(shared=True), ("shared", ""), ("compartilhada", ""))
+
+    def test_login(self):
+        cases = [(-0.5, ("login expired", "expired"), ("login vencido", "vencido")),
+                 (0.4, ("login 9h", "9h"), ("login 9h", "9h")),
+                 (0.01, ("login 1h", "1h"), ("login 1h", "1h")),
+                 (1.5, ("login 1d", "1d"), ("login 1d", "1d")),
+                 (6.2, ("login 6d", "6d"), ("login 6d", "6d"))]
+        for days, en, pt in cases:
+            with self.subTest(days=days):
+                self.check("login", card(login={"days": days, "expiresAt": iso(days * 1440)}), en, pt)
+
+    def test_first_suggested(self):
+        self.check("first", card(rank=1), ("#1 · use", "#1"), ("1º · usar", "1º"))
+
+    def test_first_not_suggested(self):
+        # active, out of the suggestion (free null) or at 80% or more: no "use", short or long
+        cases = [("active", card(rank=1, active=True)), ("free null", card(rank=1, free=None)),
+                 ("7-day at 85%", card(rank=1, sevenDay={"pct": 85, "resetsAt": "2026-12-02T08:00:00Z",
+                                                         "expected": 50, "overPace": True}))]
+        for label, account in cases:
+            with self.subTest(case=label):
+                self.check("first", account, ("#1", "#1"), ("1º", "1º"))
+
+    def test_first_limit_comes_from_the_caller(self):
+        account = card(rank=1, sevenDay={"pct": 85, "resetsAt": "2026-12-02T08:00:00Z", "expected": 50,
+                                         "overPace": True})
+        self.check("first", account, ("#1 · use", "#1"), ("1º · usar", "1º"), high=90)
+
+    def test_other_kind(self):
+        for short in (False, True):
+            with self.subTest(short=short):
+                self.assertEqual(self.label("rank", card(), short, "en"), "")
+
+
 class LabelTest(JsTestCase):
     """Texts of the card in en and pt_BR."""
     path = LOGIC
@@ -534,6 +642,9 @@ class TranslationTest(JsTestCase):
         for key, value in KIRO_TEXTS.items():
             with self.subTest(key=key):
                 self.assertEqual(catalog.get(key), value)
+
+    def test_expired_word(self):
+        self.assertEqual(self.js.get("CATALOG")["pt_BR"].get("expired"), "vencido")
 
     def test_placeholders_match(self):
         for key, value in self.js.get("CATALOG")["pt_BR"].items():

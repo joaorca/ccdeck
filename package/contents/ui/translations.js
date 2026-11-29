@@ -64,6 +64,9 @@ var CATALOG = {
         "login %1d": "login %1d",
         "#%1": "%1º",
         "#%1 · use": "%1º · usar",
+        "expired": "vencido",
+        "%1h": "%1h",
+        "%1d": "%1d",
 
         // usage bars
         "5 hours": "5 horas",

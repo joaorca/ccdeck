@@ -955,16 +955,17 @@ class QmlLimitsTest(DataTestCase):
 
 
 class QmlBindingsTest(unittest.TestCase):
-    """main.qml binds every required property of AccountCard and Header to the property of the same name of root,
-    and connects their signals to the actions."""
+    """main.qml binds every required property of CardGrid and Header to the property of the same name of root, and
+    CardGrid binds every required property of AccountCard to its own property of the same name; the signals reach the
+    actions (a click on a card: AccountCard.activate -> CardGrid.activate -> root.switchAccount)."""
 
     UI = SCRIPT.parent.parent / "ui"
 
-    def block(self, component):
-        """Text of the "<component> {" block of main.qml, up to its closing brace."""
-        text = (self.UI / "main.qml").read_text(encoding="utf-8")
+    def block(self, component, file="main.qml"):
+        """Text of the "<component> {" block of file, up to its closing brace."""
+        text = (self.UI / file).read_text(encoding="utf-8")
         match = re.search(rf"^\s*(?:delegate: )?{component} \{{", text, re.MULTILINE)
-        self.assertIsNotNone(match, f"{component} not found in main.qml")
+        self.assertIsNotNone(match, f"{component} not found in {file}")
         depth, i = 0, match.end() - 1
         while True:
             depth += {"{": 1, "}": -1}.get(text[i], 0)
@@ -974,21 +975,37 @@ class QmlBindingsTest(unittest.TestCase):
 
     def required(self, component):
         """Required properties of the root object of the file (indent 4; the inline components are deeper)."""
-        text = (self.UI / f"{component}.qml").read_text(encoding="utf-8")
+        path = self.UI / f"{component}.qml"
+        self.assertTrue(path.exists(), f"{path.name} does not exist")
+        text = path.read_text(encoding="utf-8")
         return [name for name in re.findall(r"^    required property \w+ (\w+)", text, re.MULTILINE)
                 if name != "modelData"]
 
-    def check(self, component):
-        block = self.block(component)
+    def root_id(self, file):
+        """The id of the root object of file (indent 4)."""
+        match = re.search(r"^    id: (\w+)\s*$", (self.UI / file).read_text(encoding="utf-8"), re.MULTILINE)
+        self.assertIsNotNone(match, f"the root of {file} has no id")
+        return match.group(1)
+
+    def check(self, component, file="main.qml", owner="root"):
+        block = self.block(component, file)
         names = self.required(component)
         self.assertTrue(names, component)
         for name in names:
             with self.subTest(component=component, property=name):
-                self.assertRegex(block, rf"(?m)^\s*{name}: root\.{name}\s*$")
+                self.assertRegex(block, rf"(?m)^\s*{name}: {owner}\.{name}\s*$")
+
+    def test_card_grid(self):
+        self.check("CardGrid")
+        self.assertRegex(self.block("CardGrid"), r"(?m)^\s*onActivate: account => root\.switchAccount\(account\)\s*$")
 
     def test_account_card(self):
-        self.check("AccountCard")
-        self.assertRegex(self.block("AccountCard"), r"(?m)^\s*onActivate: account => root\.switchAccount\(account\)\s*$")
+        # the cards are drawn by CardGrid (main.qml has no AccountCard of its own)
+        self.assertNotRegex((self.UI / "main.qml").read_text(encoding="utf-8"), r"(?m)^\s*(?:delegate: )?AccountCard \{")
+        owner = self.root_id("CardGrid.qml")
+        self.check("AccountCard", "CardGrid.qml", owner)
+        self.assertRegex(self.block("AccountCard", "CardGrid.qml"),
+                         rf"(?m)^\s*onActivate: account => {owner}\.activate\(account\)\s*$")
 
     def test_header(self):
         self.check("Header")

@@ -61,10 +61,14 @@ widget. Remove the old one, install this one and add it to the desktop again.
   account at 80% or more (5 hours or 7 days) goes after the others, and a shared one after those.
 - An account that cannot be used (no usage data from ccswap, or login expired) is never suggested: it comes last, and
   its tooltip says **Not suggested: no usage data or login expired**. A bar without data shows **—**.
+- An account name is never cut. In a narrow widget the badges get short ("3d" for the login, an icon for
+  **shared**, "#1" without "use"); if that is not enough, they go to a row under the name, with the position. Only a
+  name wider than the whole card or header wraps into more lines.
 - A window whose reset time has already passed shows **No open window**: it has turned over, even if ccswap has not
   read the usage again yet.
 - The light mark on the 7-day bar shows how much of the week has passed: where the usage would be if it were spread
-  evenly. The bar turns orange when the usage is more than 5 points past the mark (from 80% on, it stays red).
+  evenly. The bar turns orange when the usage is more than 5 points past the mark (from 80% on, it stays red). A
+  percentage at 0% is gray.
 - The login badge appears when the login expires in less than 7 days: yellow, and red under 2 days.
 - When the active account reaches 80% in the 5-hour or the 7-day window, Plasma shows a notification, once each time
   it crosses; it suggests another account only when the #1 can be used.
@@ -125,10 +129,12 @@ The first runs three groups of tests:
 - `test_version.py`: the version in `metadata.json` and in the CHANGELOG.
 
 The second compiles the QML and draws the cards and the header off screen with `tests/accounts.json` and built
-cases, at 596, 588 and 216 pixels. It fails if a QML file does not compile, a card goes past the edge, a card does not
-show an expected text (or shows a login badge it should not, or "null", "undefined" or "NaN") or Qt logs a runtime
-error. Options: `--lang pt_BR`, and `--demo` for only the accounts of the file, which also draws the whole widget (the
-image of this README).
+cases, at 596, 588 and 216 pixels, plus small sets with fewer cards than columns. It fails if a QML file does not
+compile, a card goes past the edge, a card does not show an expected text (or shows a login badge it should not, or
+"null", "undefined" or "NaN"), an account name is cut, the badges are not the long, short or below ones that the width
+asks for, the cards of a grid row differ in height, a card is not one column wide, a "0%" is not gray, the header goes
+past the edge or cuts the name of the active account, or Qt logs a runtime error. Options: `--lang pt_BR`, and
+`--demo` for only the accounts of the file, which also draws and measures the whole widget (the image of this README).
 
 ## Versioning
 

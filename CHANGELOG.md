@@ -5,6 +5,21 @@ All notable changes to ccdeck are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-11-28
+
+### Changed
+
+- A percentage at 0% is gray instead of green.
+- An account name is never cut with an ellipsis. When the name row of a card is short of room, the badges get short
+  ("3d" instead of "login 3d", an icon instead of "shared", "#1" instead of "#1 · use"); if that is still not enough,
+  the badges and the position go to a row under the name, and the cards of that grid row get taller. A name wider
+  than the whole row wraps into more lines, and a line never breaks at a hyphen inside a name.
+
+### Fixed
+
+- The header fits in a narrow widget without cutting the name of the active account: the "x s ago" gives way first,
+  then the title hides. The message of an account being activated, with its name, wraps instead of being cut.
+
 ## [2.1.0] - 2026-11-28
 
 ### Added
@@ -60,5 +75,6 @@ Versions 1.x (up to 1.7.0) were developed privately, in Portuguese, without a pu
 `ccswap list --json`, switching on click, the suggested order, the Codex card, the login badge, the pace mark on the
 7-day bar and the Plasma notification at 80%.
 
+[2.2.0]: https://github.com/joaorca/ccdeck/releases/tag/v2.2.0
 [2.1.0]: https://github.com/joaorca/ccdeck/releases/tag/v2.1.0
 [2.0.0]: https://github.com/joaorca/ccdeck/releases/tag/v2.0.0

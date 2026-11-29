@@ -11,6 +11,7 @@ import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import "translations.js" as Tr
+import "logic.js" as Logic
 
 RowLayout {
     id: header
@@ -28,6 +29,16 @@ RowLayout {
     // the refresh button was clicked
     signal refreshRequested()
     spacing: 8
+    // no name is ever cut: when the row does not fit, the "x s ago" gives way first, then the title hides; a message
+    // with a name keeps room for the name and wraps, and hides only when even without the title there is no room for
+    // the name. The row: dot, title, badge, status and button, 8 px between each two
+    readonly property real fixedWidth: 9 + 8 + (badge.visible ? badge.implicitWidth + 8 : 0) + 8 + 24
+    // room for the text of the badge with only the dot, the button and an empty status around it: as a last resort,
+    // a name wider than that wraps into more lines
+    readonly property real badgeRoom: width - (9 + 8) - (8 + 8 + 24) - 16
+    readonly property bool messageFits: width >= fixedWidth + status.nameWidth
+    readonly property bool titleFits: width >= fixedWidth + Math.ceil(title.implicitWidth) + 8
+        + status.Layout.minimumWidth
     Rectangle {
         implicitWidth: 9
         implicitHeight: 9
@@ -35,6 +46,11 @@ RowLayout {
         color: header.errorMessage ? "#ff747b" : header.running ? "#ffce68" : "#5ee0a0"
     }
     Text {
+        id: title
+        objectName: "title"
+        // whole or hidden, never cut
+        visible: header.titleFits
+        Layout.preferredWidth: Math.ceil(implicitWidth)
         text: Tr.tr(header.lang, "Accounts")
         color: "#aab4be"
         font.pixelSize: 13
@@ -45,8 +61,10 @@ RowLayout {
     Rectangle {
         id: badge
         visible: header.activeAccount !== null
-        implicitWidth: badgeText.implicitWidth + 16
-        implicitHeight: 20
+        // as wide as the whole name, never less (taller when the name wraps)
+        implicitWidth: Math.min(Math.ceil(badgeText.implicitWidth), Math.floor(header.badgeRoom)) + 16
+        implicitHeight: badgeText.lineCount > 1 ? Math.ceil(badgeText.implicitHeight) + 6 : 20
+        Layout.minimumWidth: implicitWidth
         radius: 10
         border.width: 1
         // active account is a shared one: orange badge with ⚠ (do not let it reach 100%)
@@ -59,8 +77,14 @@ RowLayout {
         }
         Text {
             id: badgeText
+            objectName: "activeName"
             anchors.centerIn: parent
-            text: (badge.shared ? "⚠ " : "✦ ") + (header.activeAccount ? header.activeAccount.name : "")
+            width: Math.min(implicitWidth, Math.floor(header.badgeRoom))
+            // anywhere, so that the symbol stays with the name (the name has no break point of its own)
+            wrapMode: Text.WrapAnywhere
+            horizontalAlignment: Text.AlignHCenter
+            text: (badge.shared ? "⚠ " : "✦ ")
+                + (header.activeAccount ? Logic.unbreakable(header.activeAccount.name) : "")
             textFormat: Text.PlainText
             color: "#ffffff"
             font.pixelSize: 11
@@ -73,19 +97,30 @@ RowLayout {
         HoverHandler { id: badgeHover }
     }
     Text {
+        id: status
         readonly property int seconds: Math.max(0, Math.round((header.now - header.updatedAt) / 1000))
-        text: header.switching ? Tr.tr(header.lang, "Activating %1…", [header.switching])
+        // a message with the name of an account (activating, activated) wraps instead of being cut, and keeps room
+        // for the name; the other texts ("x s ago") give way first
+        // shown with non-breaking hyphens: the message wraps around the name, never inside it
+        readonly property string accountName:
+            Logic.unbreakable(header.switching || (header.running ? "" : header.switched))
+        readonly property real nameWidth: accountName ? Math.ceil(statusFont.advanceWidth(accountName + "…")) : 0
+        text: accountName && !header.messageFits ? ""
+            : header.switching ? Tr.tr(header.lang, "Activating %1…", [accountName])
             : header.running ? Tr.tr(header.lang, "Updating…")
-            : header.switched ? Tr.tr(header.lang, "Account %1 activated. It takes effect with the next message.", [header.switched])
+            : header.switched ? Tr.tr(header.lang, "Account %1 activated. It takes effect with the next message.", [accountName])
             : header.updatedAt ? (seconds < 60 ? Tr.tr(header.lang, "%1 s ago", [seconds]) : Tr.tr(header.lang, "%1 min ago", [Math.floor(seconds / 60)]))
             : Tr.tr(header.lang, "Loading…")
         textFormat: Text.PlainText
         color: "#8f99a3"
         font.pixelSize: 11
         horizontalAlignment: Text.AlignRight
-        elide: Text.ElideRight
+        elide: accountName ? Text.ElideNone : Text.ElideRight
+        wrapMode: accountName ? Text.Wrap : Text.NoWrap
         Layout.fillWidth: true
-        Layout.minimumWidth: 0
+        Layout.preferredWidth: 0
+        Layout.minimumWidth: accountName && header.messageFits ? Math.min(Math.ceil(implicitWidth), nameWidth) : 0
+        FontMetrics { id: statusFont; font.pixelSize: 11 }
         Controls.ToolTip.visible: statusHover.hovered && truncated
         Controls.ToolTip.text: text
         HoverHandler { id: statusHover }

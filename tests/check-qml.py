@@ -8,29 +8,92 @@
 # usage:       python3 tests/check-qml.py [--lang en|pt_BR] [--demo] [--out FOLDER] [WIDTH ...]
 #
 # No install and no Plasma: uses the system PyQt6 (python3-pyqt6) in offscreen mode.
-# 1. Compiles main.qml, AccountCard.qml, Header.qml, config.qml and configGeneral.qml, with the Plasma modules.
-# 2. Builds a test QML with a grid of AccountCard (the component of the widget, loaded as it is), with the limits of
-#    main.qml (its readonly properties), the data of tests/accounts.json and built cases (two badges, expired login,
+# 1. Compiles main.qml, AccountCard.qml, CardGrid.qml, Header.qml, config.qml and configGeneral.qml, with the Plasma
+#    modules.
+# 2. Builds a test QML with the CardGrid of the widget (loaded as it is, the same grid main.qml uses), with the limits
+#    of main.qml (its readonly properties), the data of tests/accounts.json and built cases (two badges, expired login,
 #    a login at exactly 7 days without a badge, #1 with login, over the pace at 50% and at 85%, an account out of the
-#    suggestion (free null, no 7-day usage), a long name whose name and badges must shrink to fit, and the Kiro card
-#    with a problem and an old read, never read, without a limit and with a long plan name); --demo draws only the
-#    accounts of the file (image for the README).
-# 3. For each grid width, measures the name row of each card, checks the texts shown on the marked cards (CHECKS,
-#    CONTAINS and ABSENT), that no card shows "null", "undefined" or "NaN" and that the Kiro and Codex cards have
-#    different icons, and saves a PNG (cards-...png).
+#    suggestion (free null, no 7-day usage), long names (a shared account with an expired login, the same as the #1,
+#    the same with a login of 1 day, an 18-letter name without a badge and a 26-letter name that wraps at 216), the
+#    Kiro card with a problem and an old read, never read, without a limit and with a long plan name, and accounts at
+#    0% (active, 5-hour window open, free null)); --demo draws only the accounts of the file (image for the README).
+# 3. For each grid width, measures each card: the name (objectName "accountName") is whole (the name with
+#    non-breaking hyphens, not truncated, as wide as its text, no "…") and inside the card; it wraps only as the last
+#    resort, in "below", when it is wider than the whole name row; the badges (objectName "badge") show the labels of
+#    the badgeMode of the card (long or short, by the rule of badge_labels() below) and are not truncated; the
+#    badgeMode is the one the widths ask for (long when the long row fits, short when only the short row fits, below
+#    otherwise; the widths of the texts are measured with a hidden Text of the test QML, so that the check does not
+#    trust the card); in "below", the badges are in the badge row (objectName "badgeRow") under the name; no visible
+#    item goes past the card (on the right inside its margin of 9, at the bottom inside its border of 2); the cards of
+#    a grid row (the cards whose spans overlap) have the same height (84, or more when one of them is "below") and
+#    their name rows start at the same distance from the top. Also checks the texts shown on the marked cards
+#    (CHECKS, CONTAINS and ABSENT), that no card shows "null", "undefined" or "NaN", that the Kiro and Codex cards
+#    have different icons, that the cards are in the order of the data, that the grid has the width it was given and
+#    every card the width of one column (cell_width), that every "0%" shown is gray (#aeb6be, also on the Codex
+#    card), and saves a PNG (cards-...png). Without --demo, the same for small sets (one card; three cards; a card in
+#    "below" beside a common one: cards-...-one.png, -three.png, -below.png), and at the end the run must have drawn
+#    at least one card in each badgeMode when the widths include 216 (so that the short and the below rows are really
+#    checked).
 # 4. For each width, draws the Header with the accounts of the file (active account, updated 30 s ago), checks that it
-#    shows no bad text and saves a PNG (header-...png). With --demo, also draws the widget as on the desktop, the
-#    Header above the cards (shot-...png, the image of the README).
+#    shows no bad text and fits in the width (no wider, no item past its right edge), that the badge of the active
+#    account (objectName "activeName") shows the whole name ("✦ <name>" or "⚠ <name>", non-breaking hyphens, not
+#    truncated, inside its badge; it wraps only when it is wider than all the room of the badge), that the title
+#    (objectName "title") is whole or hidden, and visible at 588 or more, and saves a PNG (header-...png). Without
+#    --demo, the same with the active account renamed to an 18-letter and to a 26-letter name (header-...-long.png,
+#    -verylong.png), and with the message of an account with hyphens just activated (header-...-switched.png): the
+#    message is whole (wrapped, not truncated) or hidden, shown when the name fits beside the badge (and always at 588
+#    or more), and never breaks inside the name (non-breaking hyphens, at least as wide as the name). These header
+#    cases also run at 300 and 400 px (HEADER_WIDTHS). With --demo, also draws the widget as on the desktop, the
+#    Header above the cards (shot-...png, the image of the README), checks the Header the same way and measures its
+#    grid as in 3, as wide as the column.
 # The icons come from the Breeze Dark theme in /usr/share/icons (the cards are dark), when it is installed.
 # Default widths: 596 (default size of 620), 588 (cards of 290 px) and 216 (one narrow column: the minimum width of
 # 240). Exits with 1 if some QML does not compile, the test QML does not load, a card goes past the edge, a text check
 # or the icon check fails or Qt logs a runtime error (TypeError, ReferenceError, "Unable to assign").
 # Only the cards and the header run here; the rest of main.qml (DataSource, timers, notification) and the settings
 # page are only compiled, so a runtime error there does not fail the check.
+#
+# Specification of CardGrid.qml (package/contents/ui/, used by main.qml inside its ScrollView and by this check):
+#   root: one GridLayout (cards of at least 290 px, columnSpacing and rowSpacing 8); its children are the AccountCard
+#     delegates, each with its modelData, in the order of the data (no second block, no wrapper: the cards are found
+#     as children of the CardGrid itself). The width comes from the parent (width: scroll.availableWidth in main.qml,
+#     width: or Layout.fillWidth here); every card is one column wide, also with fewer cards than columns.
+#   properties, set by the parent as main.qml sets them on each AccountCard: accounts (var: the list of cards of
+#     ccdeck_data.py, in its order), lang (string), now (real, milliseconds), running (bool), highPct, midPct,
+#     loginWarnDays, loginAlertDays (int, the readonly properties of main.qml).
+#   signal activate(var account): a card asked to activate the account (main.qml: onActivate: account =>
+#     root.switchAccount(account)).
+# AccountCard.qml:
+#   margins 9; the icon 28 px wide, 9 px before the column of the texts.
+#   name row (objectName "nameRow", spacing 6): the name (Text, objectName "accountName", 13 px bold, never elided: as
+#     wide as its text, with Logic.unbreakable; as the last resort it wraps, in "below", when it is wider than the
+#     whole row, and the card gets taller), the badges, the subtitle of Codex and Kiro (visible only when it has a
+#     text; it may elide), and the position: a Text of 11 px ("#2" / "2º", not on the #1 nor on Codex and Kiro) or the
+#     badge of the #1.
+#   badges (Pill, objectName "badge", property string "label" = Logic.badgeLabel(kind, account, short, lang,
+#     highPct)): "shared" (shared accounts), login (login.days < loginWarnDays), "first" (rank 1); in this order.
+#     Text of 10 px demibold, never elided; the badge is ceil(text width) + 10 wide; a badge with an empty label (the
+#     short "shared") shows a theme icon instead of the text (a Kirigami.Icon) and is 22 wide.
+#   readonly property string badgeMode: "long", "short" or "below", from the width of the name row (the widths of its
+#     visible items plus 6 between each two) and the room for it (card width - 9 - 28 - 9 - 9):
+#     "long": the long labels in the name row, when that row fits;
+#     "short": the short labels in the name row, when the long row does not fit and the short one does;
+#     "below": otherwise: the name row keeps only the name; the badges (short labels) and the position go to a row
+#       under it (objectName "badgeRow", spacing 6, visible only in this mode), and the card gets taller (more than
+#       84) so that nothing goes past its bottom edge (inside the border of 2).
+#   height 84, or more in "below"; the cards of the same grid row have the same height (the tallest of the row), with
+#     their content from the top.
+#   The color of a percentage is Logic.pctColor (0% gray #aeb6be).
+# Header.qml: the title (Text, objectName "title") is whole or hidden, never elided; the badge of the active account
+#   (Text, objectName "activeName": "✦ <name>", or "⚠ <name>" for a shared account, with Logic.unbreakable) always
+#   shows the whole name, wrapping only when it is wider than all the room of the badge; when the row does not fit,
+#   the "x s ago" gives way first and then the title hides. A message with a name wraps around the name (never inside
+#   it), or hides when the name has no room. No item past the right edge.
 import argparse
 import copy
 from datetime import datetime, timedelta, timezone
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -42,19 +105,19 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["QT_FORCE_STDERR_LOGGING"] = "1"
 from PyQt6.QtCore import QPointF, QTimer, QUrl, qInstallMessageHandler  # noqa: E402
 from PyQt6.QtGui import QColor, QGuiApplication, QIcon  # noqa: E402
-from PyQt6.QtQml import QQmlComponent, QQmlEngine  # noqa: E402
+from PyQt6.QtQml import QQmlComponent, QQmlEngine, QQmlProperty  # noqa: E402
 from PyQt6.QtQuick import QQuickItem, QQuickView  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 CONTENTS = ROOT / "package/contents"
 MAIN = CONTENTS / "ui/main.qml"
-COMPILED = [MAIN, CONTENTS / "ui/AccountCard.qml", CONTENTS / "ui/Header.qml", CONTENTS / "config/config.qml",
-            CONTENTS / "ui/configGeneral.qml"]
-# the folder of the widget QML (AccountCard, Header) and logic.js, imported by the test QML
+COMPILED = [MAIN, CONTENTS / "ui/AccountCard.qml", CONTENTS / "ui/CardGrid.qml", CONTENTS / "ui/Header.qml",
+            CONTENTS / "config/config.qml", CONTENTS / "ui/configGeneral.qml"]
+# the folder of the widget QML (CardGrid, AccountCard, Header) and logic.js, imported by the test QML
 UI = QUrl.fromLocalFile(str(CONTENTS / "ui")).toString()
 LOGIC = QUrl.fromLocalFile(str(CONTENTS / "ui/logic.js")).toString()
-# limits that main.qml passes to each AccountCard (its readonly properties)
+# limits that main.qml passes to the CardGrid (its readonly properties)
 LIMITS = ("highPct", "midPct", "loginWarnDays", "loginAlertDays")
 DATA = HERE / "accounts.json"
 # when tests/accounts.json was generated: the countdowns are computed from it, so the images do not change with the date
@@ -62,17 +125,21 @@ GENERATED = datetime(2026, 11, 28, 20, 26, 13, tzinfo=timezone.utc)
 # runtime errors of the QML (a broken binding) that fail the check
 RUNTIME_ERRORS = ("TypeError", "ReferenceError", "Unable to assign")
 runtime_errors = []
+# badge modes drawn in this run (the end of main() asks for all three when the widths include 216)
+modes_seen = set()
 # texts that a marked card (key "check" in its data) must show, in each language (one text or a list, each the whole
-# text of an item)
+# text of an item); the badges are checked for every card by badge_labels()
 CHECKS = {
-    "login-expired": {"en": "login expired", "pt_BR": "login vencido"},
-    "login-1d": {"en": "login 1d", "pt_BR": "login 1d"},
     "free-null": {"en": "—", "pt_BR": "—"},
     # Kiro: one credits bar, its percentage
     "kiro": {"en": ["18%", "Credits"], "pt_BR": ["18%", "Créditos"]},
     "kiro-problem": {"en": "18%", "pt_BR": "18%"},
     "kiro-never": {"en": "—", "pt_BR": "—"},
     "kiro-no-limit": {"en": "—", "pt_BR": "—"},
+    # at 0%: the card with its bars, the 0% in gray (checked for every card)
+    "zero-active": {"en": ["5 hours", "7 days", "0%"], "pt_BR": ["5 horas", "7 dias", "0%"]},
+    "zero-open": {"en": ["5 hours", "7 days", "0%"], "pt_BR": ["5 horas", "7 dias", "0%"]},
+    "zero-free-null": {"en": ["5 hours", "7 days", "0%"], "pt_BR": ["5 horas", "7 dias", "0%"]},
 }
 # parts of texts that a marked card must show (each inside the text of some item), in each language
 CONTAINS = {
@@ -94,6 +161,52 @@ ABSENT = {
 }
 # texts that no card may show (a null or a broken number in a binding)
 BAD_TEXTS = ("null", "undefined", "NaN")
+# the card: height, margin around its content, the icon and the space after it, the spacing of the name and badge rows
+HEIGHT = 84
+MARGIN = 9
+BORDER = 2
+ICON = 28
+ICON_GAP = 9
+ROW_SPACING = 6
+# fonts of the name, of the badges and of the position (pixel size, weight as in QML: 400 normal, 600 demibold, 700
+# bold); the badge is its text + 10, the icon badge 22
+NAME_FONT = (13, 700)
+BADGE_FONT = (10, 600)
+RANK_FONT = (11, 400)
+# the status of the header ("x s ago", the messages)
+STATUS_FONT = (11, 400)
+BADGE_PAD = 10
+ICON_BADGE = 22
+MODES = ("long", "short", "below")
+# a row that fits or misses by less than this is not judged (the rounding of the layout)
+TOLERANCE = 3
+# the columns of the grid: cards of at least 290 px, 8 px between them
+CARD_MIN_WIDTH = 290
+GAP = 8
+# the gray of "—" and of 0%; the border of the suggested #1
+GRAY = "#aeb6be"
+FIRST_BORDER = "#4fb3c8"
+# the 18-letter name of the long cases (card without a badge; the active account in the header)
+LONG_NAME = "design-team-backup"
+# a 26-letter name: wider than the room of the name row of a card at 216 and of the header badge at 216; as a last
+# resort it wraps (never cut, never past the edge)
+VERY_LONG_NAME = "design-team-backup-account"
+# a name with hyphens, in the message of an account just activated: the message wraps around the name, never inside it
+HYPHEN_NAME = "shared-account-long-name"
+# the names are shown with non-breaking hyphens (U+2011), so that a line never breaks inside a name
+NB_HYPHEN = "\u2011"
+# header widths between the narrow and the wide ones, where the messages wrap
+HEADER_WIDTHS = (300, 400)
+# the header around the badge of the active account when the title and the status give way: the dot, the button, the
+# spacing between them and the padding of the badge
+HEADER_AROUND_BADGE = 9 + 24 + 3 * 8 + 16
+# texts of the badges, written again here so that the check does not trust the widget
+WORDS = {
+    "en": {"shared": "shared", "login expired": "login expired", "login": "login", "expired": "expired",
+           "use": "use"},
+    "pt_BR": {"shared": "compartilhada", "login expired": "login vencido", "login": "login", "expired": "vencido",
+              "use": "usar"},
+}
 
 
 def qt_message(mode, context, message):
@@ -128,6 +241,68 @@ def expires(days):
     return {"days": days, "expiresAt": (GENERATED + timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
+def shown_name(name):
+    """A name as the widget shows it: with non-breaking hyphens."""
+    return (name or "").replace("-", NB_HYPHEN)
+
+
+def rank_label(rank, lang):
+    """Position in the suggestion: "#2" / "2º"."""
+    return f"{rank}º" if lang == "pt_BR" else f"#{rank}"
+
+
+def suggestable(a, high):
+    """The rule of Logic.suggestion for one account with rank 1, written again: not active, free not null, no window
+    at high or more."""
+    if a.get("rank") != 1 or a.get("active") or a.get("free") is None:
+        return False
+    windows = [a.get("fiveHour"), a.get("sevenDay")]
+    return not any(isinstance(w, dict) and w.get("pct") is not None and w["pct"] >= high for w in windows)
+
+
+def badge_labels(a, short, lang):
+    """Labels of the badges of a card, in their order, long or short (the rule of Logic.badgeLabel, written again);
+    "" is the icon badge (the short "shared")."""
+    lim, words = limits(), WORDS[lang]
+    labels = []
+    if a.get("static"):
+        return labels
+    if a.get("shared") is True:
+        labels.append("" if short else words["shared"])
+    login = a.get("login")
+    if login and login["days"] < lim["loginWarnDays"]:
+        days = login["days"]
+        if days < 0:
+            labels.append(words["expired"] if short else words["login expired"])
+        else:
+            value = f"{max(1, math.floor(days * 24))}h" if days < 1 else f"{math.floor(days)}d"
+            labels.append(value if short else f"{words['login']} {value}")
+    if a.get("rank") == 1:
+        first = rank_label(1, lang)
+        labels.append(first if short or not suggestable(a, lim["highPct"]) else f"{first} · {words['use']}")
+    return labels
+
+
+def cell_width(width):
+    """Width of each card in a grid of that width, written again here: columns of at least CARD_MIN_WIDTH px with GAP
+    between them, all of the same width (also when there are fewer cards than columns)."""
+    columns = max(1, (width + GAP) // (CARD_MIN_WIDTH + GAP))
+    return (width - (columns - 1) * GAP) / columns
+
+
+def small_sets():
+    """Small lists of accounts of the file, with fewer cards than columns at 596 and 588 (one card), or a last row
+    with one card (three cards), and a card with its badges below the name (a long shared name with a login badge)
+    beside a common one, so that the cards of a row of two columns must take the same height. Returns {name:
+    accounts}."""
+    data = json.loads(DATA.read_text(encoding="utf-8"))["accounts"]
+    byname = {a["name"]: a for a in data}
+    pick = lambda *names: [copy.deepcopy(byname[name]) for name in names]  # noqa: E731
+    below = pick("shared", "team-2")
+    below[0].update(name=HYPHEN_NAME, email=f"{HYPHEN_NAME}@example.com", login=expires(1.5))
+    return {"one": pick("team-2"), "three": pick("team-2", "team-1", "team-4"), "below": below}
+
+
 def accounts(demo):
     data = json.loads(DATA.read_text(encoding="utf-8"))["accounts"]
     if demo:
@@ -143,7 +318,8 @@ def accounts(demo):
     add("shared", login=expires(1.5), check="login-1d")
     add("team-3", login=expires(0.4))
     add("team-2", rank=1, login=expires(6.2))
-    add("team-6", login=expires(-0.5), check="login-expired")
+    # login expired: ccdeck_data.py sets free to null, so it is out of the suggestion (last in the rank)
+    add("team-6", login=expires(-0.5), check="login-expired", free=None, rank=len(data) + 3)
     add("team-1", login=expires(7.0), check="login-7d")
     # out of the suggestion (unusable): free null, without 7-day usage, last in the rank
     add("team-5", rank=len(data) + 1, free=None, check="free-null",
@@ -154,10 +330,16 @@ def accounts(demo):
     week = copy.deepcopy(byname["team-2"]["sevenDay"])
     week.update(pct=50, overPace=True)
     add("team-2", sevenDay=week, rank=3, free=50)
-    # long name: the badges must shrink so that the row fits in the card
+    # long names: the name is never cut; the badges get short and, if that is not enough, go below the name
     long = {"name": "shared-account1", "email": "shared-account1@example.com"}
-    add("shared", **long, login=expires(-0.5))
-    add("shared", **long, login=expires(-0.5), rank=1)
+    add("shared", **long, login=expires(-0.5), check="long-two")
+    add("shared", **long, login=expires(-0.5), rank=1, check="long-first")
+    zero_week = {"pct": 0, "resetsAt": "2026-12-02T08:00:00Z", "expected": 50, "overPace": False}
+    add("shared", **long, check="long-login", login=expires(1.5), free=100,
+        fiveHour={"pct": 0, "resetsAt": None}, sevenDay=zero_week)
+    add("team-1", name=LONG_NAME, email=f"{LONG_NAME}@example.com", check="long-name")
+    # wider than the name row at 216: the name wraps (the last resort), the card gets taller
+    add("team-4", name=VERY_LONG_NAME, email=f"{VERY_LONG_NAME}@example.com", check="very-long-name")
     # Kiro: as in the file; the last read failed (the read is 3 days old); never read (only the problem); no limit;
     # a long plan name in the subtitle
     add("Kiro", check="kiro")
@@ -167,16 +349,25 @@ def accounts(demo):
     add("Kiro", check="kiro-no-limit",
         credits={"used": 1819.81, "limit": None, "pct": None, "resetsOn": "2026-12-01"})
     add("Kiro", check="kiro-long", plan="KIRO EXAMPLE PLAN WITH A LONG NAME")
+    # at 0%: the 0% in gray
+    add("team-3", check="zero-active", fiveHour={"pct": 0, "resetsAt": None}, sevenDay=zero_week)
+    add("personal", check="zero-open",
+        fiveHour={"pct": 0, "resetsAt": (GENERATED + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")})
+    add("personal", check="zero-free-null", free=None, rank=len(data) + 2)
     return data + extra
 
 
-def test_qml(width, lang, demo):
+# hidden Text of the test QML that measures the texts of the cards
+PROBE = '    Text { objectName: "probe"; visible: false; textFormat: Text.PlainText }'
+
+
+def test_qml(width, lang, demo, data=None):
+    """Test QML of the CardGrid: the accounts of the file and the built cases (only the file with demo), or data."""
     # --demo: a margin like the widget's, which also keeps the offscreen pointer (at 0, 0) off the first card
     margin = 12 if demo else 0
-    card_limits = "\n".join(f"                            {name}: {value}" for name, value in limits().items())
+    card_limits = "\n".join(f"        {name}: {value}" for name, value in limits().items())
     return f"""
 import QtQuick
-import QtQuick.Layouts
 import "{UI}"
 Rectangle {{
     id: root
@@ -185,35 +376,38 @@ Rectangle {{
     height: grid.implicitHeight + {2 * margin}
     property string lang: {json.dumps(lang)}
     property real now: Date.parse({json.dumps(GENERATED.strftime("%Y-%m-%dT%H:%M:%SZ"))})
-    property var accounts: {json.dumps(accounts(demo), ensure_ascii=False)}
-                GridLayout {{
-                    id: grid
-                    objectName: "grid"
-                    x: {margin}
-                    y: {margin}
-                    readonly property int cardMinWidth: 290
-                    width: {width}
-                    columns: Math.max(1, Math.floor((width + columnSpacing) / (cardMinWidth + columnSpacing)))
-                    columnSpacing: 8
-                    rowSpacing: 8
-                    Repeater {{
-                        model: root.accounts
-                        delegate: AccountCard {{
-                            lang: root.lang
-                            now: root.now
-                            running: false
+    property var accounts: {json.dumps(accounts(demo) if data is None else data, ensure_ascii=False)}
+{PROBE}
+    CardGrid {{
+        id: grid
+        objectName: "cardGrid"
+        x: {margin}
+        y: {margin}
+        width: {width}
+        accounts: root.accounts
+        lang: root.lang
+        now: root.now
+        running: false
 {card_limits}
-                        }}
-                    }}
-                }}
+    }}
 }}
 """
 
 
-def header_qml(width, lang, demo):
-    """Test QML of the Header: the accounts of the file, the active one in the badge, updated 30 seconds ago."""
-    margin = 12 if demo else 0
+def header_data(active_name=None):
+    """The accounts of the file; active_name renames the active account."""
     data = json.loads(DATA.read_text(encoding="utf-8"))["accounts"]
+    if active_name:
+        for a in data:
+            if a.get("active"):
+                a.update(name=active_name, email=f"{active_name}@example.com")
+    return data
+
+
+def header_qml(width, lang, demo, active_name=None, switched=""):
+    """Test QML of the Header: the accounts of the file, the active one in the badge, updated 30 seconds ago;
+    switched: the name of the account just activated (the message with the name)."""
+    margin = 12 if demo else 0
     return f"""
 import QtQuick
 import "{UI}"
@@ -223,7 +417,7 @@ Rectangle {{
     color: "#20262b"
     width: {width + 2 * margin}
     height: header.implicitHeight + {2 * margin}
-    property var accounts: {json.dumps(data, ensure_ascii=False)}
+    property var accounts: {json.dumps(header_data(active_name), ensure_ascii=False)}
     property real now: Date.parse({json.dumps(GENERATED.strftime("%Y-%m-%dT%H:%M:%SZ"))})
     Header {{
         id: header
@@ -238,9 +432,10 @@ Rectangle {{
         activeAccount: root.accounts.find(a => a.active) || null
         suggested: Logic.suggestion(root.accounts, {limits()["highPct"]})
         switching: ""
-        switched: ""
+        switched: {json.dumps(switched)}
         updatedAt: root.now - 30000
     }}
+{PROBE}
 }}
 """
 
@@ -275,6 +470,67 @@ def check_texts(md, shown, lang):
     return problems
 
 
+def named(item, name):
+    """Items inside item (at any depth) with the objectName name."""
+    found = []
+    for child in item.childItems():
+        if child.objectName() == name:
+            found.append(child)
+        found += named(child, name)
+    return found
+
+
+def visible_named(item, name):
+    """The visible items inside item with the objectName name (and every parent up to item visible)."""
+    found = []
+    for child in item.childItems():
+        if not child.isVisible():
+            continue
+        if child.objectName() == name:
+            found.append(child)
+        found += visible_named(child, name)
+    return found
+
+
+def visible_items(item):
+    """Every visible item inside item, at any depth."""
+    found = []
+    for child in item.childItems():
+        if child.isVisible():
+            found.append(child)
+            found += visible_items(child)
+    return found
+
+
+def visible_texts(item):
+    """The visible Text items inside item, with their text and their color, as [(text, "#rrggbb")]."""
+    found = []
+    for child in item.childItems():
+        if not child.isVisible():
+            continue
+        value, color = child.property("text"), child.property("color")
+        if isinstance(value, str) and value and isinstance(color, QColor):
+            found.append((value, color.name()))
+        found += visible_texts(child)
+    return found
+
+
+def text_items(item):
+    """The visible items inside item that have a text (Text), at any depth."""
+    return [c for c in visible_items(item) if isinstance(c.property("text"), str) and c.property("truncated") is not None]
+
+
+def cards_of(block):
+    """The cards of a block (the delegates with a modelData), in the order of the screen (row, then column)."""
+    found = []
+    for card in block.childItems():
+        md = card.property("modelData")
+        if md is None:
+            continue
+        found.append((card, md.toVariant() if hasattr(md, "toVariant") else md))
+    return sorted(found, key=lambda pair: (round(pair[0].y()), round(pair[0].x())))
+
+
 def icon_sources(item):
     """Sources of the visible theme icons (Kirigami.Icon) inside item."""
     found = []
@@ -288,7 +544,208 @@ def icon_sources(item):
     return found
 
 
-def render(app, qml_path, png_path, lang="en"):
+def text_width(probe, text, font):
+    """Width of a text in the font (pixel size, weight), measured by the hidden Text of the test QML."""
+    QQmlProperty(probe, "font.pixelSize").write(font[0])
+    QQmlProperty(probe, "font.weight").write(font[1])
+    probe.setProperty("text", text)
+    return float(probe.property("implicitWidth"))
+
+
+def row_width(probe, md, lang, short):
+    """Width the name row of a card asks for with the long or the short labels: the name, the badges and the position
+    (not for the #1, which has its badge, nor for static cards), with ROW_SPACING between each two."""
+    widths = [text_width(probe, shown_name(md.get("name")), NAME_FONT)]
+    for label in badge_labels(md, short, lang):
+        widths.append(ICON_BADGE if label == "" else math.ceil(text_width(probe, label, BADGE_FONT)) + BADGE_PAD)
+    if not md.get("static") and md.get("rank") != 1:
+        widths.append(text_width(probe, rank_label(md.get("rank"), lang), RANK_FONT))
+    return sum(widths) + ROW_SPACING * (len(widths) - 1)
+
+
+def allowed_modes(probe, md, lang, room):
+    """The badge modes that the widths allow for a card (more than one when a row fits or misses by less than
+    TOLERANCE)."""
+    if md.get("static") or not badge_labels(md, False, lang):
+        # nothing to shrink: the name row as it is, unless even the name and the position do not fit
+        need = row_width(probe, md, lang, False)
+        return {"long"} if need <= room - TOLERANCE else {"below"} if need >= room + TOLERANCE else {"long", "below"}
+    allowed = set()
+    long, short = row_width(probe, md, lang, False), row_width(probe, md, lang, True)
+    if long <= room + TOLERANCE:
+        allowed.add("long")
+    if long > room - TOLERANCE:
+        if short <= room + TOLERANCE:
+            allowed.add("short")
+        if short > room - TOLERANCE:
+            allowed.add("below")
+    return allowed
+
+
+def card_problems(card, md, lang, probe):
+    """Problems of the name, the badges, the badge mode and the edges of one card."""
+    problems = []
+    mode = card.property("badgeMode")
+    if mode not in MODES:
+        problems.append(f"badgeMode is {mode!r}, expected one of {MODES}")
+        return problems, mode
+    modes_seen.add(mode)
+    room = card.width() - MARGIN - ICON - ICON_GAP - MARGIN
+    allowed = allowed_modes(probe, md, lang, room)
+    if mode not in allowed:
+        problems.append(f"badgeMode {mode!r}, the widths ask for {sorted(allowed)} (room {room:.0f}, long row"
+                        f" {row_width(probe, md, lang, False):.0f}, short row {row_width(probe, md, lang, True):.0f})")
+    # the name: whole (with non-breaking hyphens), as wide as its text, inside the card; it wraps only when it is wider
+    # than the whole name row (the last resort, in "below")
+    names = visible_named(card, "accountName")
+    if len(names) != 1:
+        problems.append(f"{len(names)} visible names (objectName \"accountName\"), expected 1")
+    for name in names:
+        text = name.property("text")
+        if text != shown_name(md.get("name")):
+            problems.append(f"the name shows {text!r}, expected {shown_name(md.get('name'))!r}")
+        if "…" in (text or ""):
+            problems.append(f"the name {text!r} has an ellipsis")
+        if name.property("truncated"):
+            problems.append(f"the name {text!r} is truncated")
+        natural = text_width(probe, shown_name(md.get("name")), NAME_FONT)
+        if name.property("lineCount") > 1:
+            if natural <= room - TOLERANCE:
+                problems.append(f"the name {text!r} wraps, but its {natural:.0f} px fit in the row of {room:.0f}")
+            if mode != "below":
+                problems.append(f"the name {text!r} wraps in mode {mode!r}, expected only in \"below\"")
+            if name.width() > room + 0.5:
+                problems.append(f"the name {text!r} is {name.width():.1f} wide, the row {room:.0f}")
+        elif name.property("implicitWidth") > name.width() + 0.5:
+            problems.append(f"the name {text!r} is {name.width():.1f} wide, its text"
+                            f" {name.property('implicitWidth'):.1f}")
+    # the badges: the labels of the mode, in their order, not truncated; the icon badge has an icon
+    badges = visible_named(card, "badge")
+    labels = [b.property("label") for b in badges]
+    expected = badge_labels(md, mode != "long", lang)
+    if labels != expected:
+        problems.append(f"badges {labels!r} in mode {mode!r}, expected {expected!r}")
+    for badge in badges:
+        for item in text_items(badge):
+            if item.property("truncated"):
+                problems.append(f"the badge {badge.property('label')!r} is truncated")
+        if badge.property("label") == "" and not icon_sources(badge):
+            problems.append("the short \"shared\" badge has no icon")
+    # the rows: one name row; the badge row only in "below", with the badges
+    rows = visible_named(card, "nameRow")
+    if len(rows) != 1:
+        problems.append(f"{len(rows)} visible name rows (objectName \"nameRow\"), expected 1")
+    below = visible_named(card, "badgeRow")
+    if mode == "below":
+        if len(below) != 1:
+            problems.append(f"{len(below)} visible badge rows (objectName \"badgeRow\") in \"below\", expected 1")
+        elif badges and any(b not in visible_named(below[0], "badge") for b in badges):
+            problems.append("a badge outside the badge row in \"below\"")
+        if card.height() <= HEIGHT + 0.5:
+            problems.append(f"height {card.height():.0f} in \"below\", expected more than {HEIGHT}")
+    elif below:
+        problems.append(f"a visible badge row in mode {mode!r}")
+    # no visible item past the card: on the right inside its margin; at the bottom inside its border (the text below
+    # the bars of the card of 84 already reaches into the bottom margin)
+    for item in visible_items(card):
+        if item.width() <= 0 or item.height() <= 0:
+            continue
+        corner = item.mapToItem(card, QPointF(item.width(), item.height()))
+        what = item.property("text") or item.property("label") or item.objectName() or type(item).__name__
+        if corner.x() > card.width() - MARGIN + 0.5:
+            problems.append(f"{what!r} ends at x {corner.x():.1f}, past {card.width() - MARGIN:.0f}")
+        if corner.y() > card.height() - BORDER + 0.5:
+            problems.append(f"{what!r} ends at y {corner.y():.1f}, past {card.height() - BORDER:.0f}")
+    return problems, mode
+
+
+def check_grid(root, lang, width):
+    """Measures the CardGrid (objectName "cardGrid") inside root, given that width; prints each card and returns how
+    many fail a check (name, badges, edge, text, order, height, width, color or icon)."""
+    result = {"overflow": 0}
+    icons = {}  # icon sources of each kind of card
+    grid = root.findChild(QQuickItem, "cardGrid")
+    probe = root.findChild(QQuickItem, "probe")
+    if grid is None or probe is None:
+        print("  GRID CHECK: no CardGrid (objectName \"cardGrid\") or no probe in the test QML")
+        return 1
+    # the grid has the width it was given, and every card the width of one column
+    if abs(grid.width() - width) > 0.5:
+        print(f"  GRID CHECK: the grid is {grid.width():.1f} wide, expected {width}")
+        result["overflow"] += 1
+    cell = cell_width(width)
+    cards = cards_of(grid)
+    given = root.property("accounts")
+    given = given.toVariant() if hasattr(given, "toVariant") else given
+    # the cards in the order of the data
+    wanted = [a.get("check") or a.get("name") for a in given]
+    shown = [md.get("check") or md.get("name") for _, md in cards]
+    if shown != wanted:
+        print(f"  GRID CHECK: the grid shows {shown}, expected {wanted}")
+        result["overflow"] += 1
+    zeros = {}  # how many "0%" each kind of card shows
+    modes = {}  # badge mode of each card
+    for card, md in cards:
+        problems, mode = card_problems(card, md, lang, probe)
+        modes[id(card)] = mode
+        if abs(card.width() - cell) > 0.5:
+            problems.append(f"width {card.width():.1f}, expected {cell:.1f} (one column)")
+        shown = visible_texts(card)
+        problems += check_texts(md, [t for t, _ in shown], lang)
+        problems += [f"shows {t!r} in {color}, expected {GRAY}" for t, color in shown
+                     if t == "0%" and color != GRAY]
+        zeros[md.get("kind")] = zeros.get(md.get("kind"), 0) + sum(t == "0%" for t, _ in shown)
+        if md.get("rank") == 1 and not md.get("active"):
+            border = QQmlProperty(card, "border.color").read()
+            color = border.name() if isinstance(border, QColor) else border
+            if color != FIRST_BORDER:
+                problems.append(f"border {color}, expected {FIRST_BORDER} on the #1")
+        icons.setdefault(md.get("kind"), set()).update(icon_sources(card))
+        result["overflow"] += bool(problems)
+        parts = " ".join(f"{(c.property('text') if c.property('text') is not None else c.property('label'))!r}"
+                         f":{c.width():.0f}" for c in visible_named(card, "accountName") + visible_named(card, "badge"))
+        print(f"  {md.get('name'):18} {str(mode):6} {card.width():.0f}x{card.height():.0f}"
+              f" {'FAILS' if problems else 'ok':6} {parts}")
+        for problem in problems:
+            print(f"  {md.get('name'):18} CHECK: {problem}")
+    # the cards of a grid row have the same height: 84, or more when one of them is "below"
+    # a row: the cards whose spans overlap on the vertical (a shorter card would sit lower in its row, not at its y)
+    rows = []  # [top, bottom, cards]
+    for card in sorted((card for card, _ in cards), key=lambda c: c.y()):
+        if rows and card.y() < rows[-1][1]:
+            rows[-1][1] = max(rows[-1][1], card.y() + card.height())
+            rows[-1][2].append(card)
+        else:
+            rows.append([card.y(), card.y() + card.height(), [card]])
+    for top, _, row in rows:
+        y = round(top)
+        heights = sorted({round(card.height(), 1) for card in row})
+        tall = any(modes.get(id(card)) == "below" for card in row)
+        # the content starts at the top of a stretched card: the name rows of the row line up
+        tops = sorted({round(r.mapToItem(card, QPointF(0, 0)).y(), 1) for card in row
+                       for r in visible_named(card, "nameRow")})
+        if len(tops) > 1:
+            print(f"  GRID CHECK: the row at y {y} has name rows at {tops} from the top of their cards, expected one")
+            result["overflow"] += 1
+        if len(heights) != 1:
+            print(f"  GRID CHECK: the row at y {y} has cards of heights {heights}, expected one height")
+            result["overflow"] += 1
+        elif not tall and abs(heights[0] - HEIGHT) > 0.5:
+            print(f"  GRID CHECK: the row at y {y} is {heights[0]:.0f} high without a \"below\" card, expected {HEIGHT}")
+            result["overflow"] += 1
+    # the Codex card at 0/0 shows its "0%" (and so it was checked in gray above)
+    if any(md.get("kind") == "codex" for _, md in cards) and not zeros.get("codex"):
+        print("  Codex                ZERO CHECK: the Codex card shows no \"0%\"")
+        result["overflow"] += 1
+    # the icon comes from the kind of the card: Kiro is not drawn as Codex
+    print(f"  icons: {', '.join(f'{kind}={sorted(found)}' for kind, found in sorted(icons.items()))}")
+    if icons.get("kiro") and icons.get("codex") and icons["kiro"] & icons["codex"]:
+        print(f"  Kiro                 ICON CHECK: same icon as Codex {sorted(icons['kiro'] & icons['codex'])}")
+        result["overflow"] += 1
+    return result["overflow"]
+
+
+def render(app, qml_path, png_path, width, lang="en"):
     """Draws and measures; returns how many cards go past the edge or fail a text check, or None if the test QML does
     not load."""
     view = QQuickView()
@@ -303,30 +760,7 @@ def render(app, qml_path, png_path, lang="en"):
 
     def measure():
         try:
-            icons = {}  # icon sources of each kind of card
-            grid = view.rootObject().findChild(QQuickItem, "grid")
-            for card in grid.childItems():
-                md = card.property("modelData")
-                if md is None:
-                    continue
-                md = md.toVariant() if hasattr(md, "toVariant") else md
-                col = card.childItems()[0].childItems()[1]
-                head = col.childItems()[0]
-                visible = [c for c in head.childItems() if c.isVisible()]
-                right = max(c.mapToItem(card, QPointF(c.width(), 0)).x() for c in visible)
-                over = right > card.width() - 9 + 0.5
-                problems = check_texts(md, texts(card), lang)
-                icons.setdefault(md.get("kind"), set()).update(icon_sources(card))
-                result["overflow"] += over or bool(problems)
-                parts = " ".join(f"{(c.property('text') or c.property('label'))!r}:{c.width():.0f}" for c in visible)
-                print(f"  {md.get('name'):16} card {card.width():.0f} {'PAST THE EDGE' if over else 'ok':14} {parts}")
-                for problem in problems:
-                    print(f"  {md.get('name'):16} TEXT CHECK: {problem}")
-            # the icon comes from the kind of the card: Kiro is not drawn as Codex
-            print(f"  icons: {', '.join(f'{kind}={sorted(found)}' for kind, found in sorted(icons.items()))}")
-            if icons.get("kiro") and icons.get("codex") and icons["kiro"] & icons["codex"]:
-                print(f"  Kiro                 ICON CHECK: same icon as Codex {sorted(icons['kiro'] & icons['codex'])}")
-                result["overflow"] += 1
+            result["overflow"] = check_grid(view.rootObject(), lang, width)
             view.grabWindow().save(str(png_path))
         finally:
             app.quit()
@@ -340,7 +774,7 @@ def shot_qml(width, lang):
     """Test QML of the whole widget as on the desktop: its frame, the Header above and the cards of the file below
     (only --demo, for the README)."""
     data = json.loads(DATA.read_text(encoding="utf-8"))["accounts"]
-    card_limits = "\n".join(f"                    {name}: {value}" for name, value in limits().items())
+    card_limits = "\n".join(f"                {name}: {value}" for name, value in limits().items())
     return f"""
 import QtQuick
 import QtQuick.Layouts
@@ -353,6 +787,7 @@ Item {{
     property var accounts: {json.dumps(data, ensure_ascii=False)}
     property string lang: {json.dumps(lang)}
     property real now: Date.parse({json.dumps(GENERATED.strftime("%Y-%m-%dT%H:%M:%SZ"))})
+{PROBE}
     // the frame of fullRepresentation in main.qml
     Rectangle {{
         id: frame
@@ -381,21 +816,14 @@ Item {{
                 switched: ""
                 updatedAt: root.now - 30000
             }}
-            GridLayout {{
+            CardGrid {{
+                objectName: "cardGrid"
                 Layout.fillWidth: true
-                readonly property int cardMinWidth: 290
-                columns: Math.max(1, Math.floor(({width} + columnSpacing) / (cardMinWidth + columnSpacing)))
-                columnSpacing: 8
-                rowSpacing: 8
-                Repeater {{
-                    model: root.accounts
-                    delegate: AccountCard {{
-                    lang: root.lang
-                    now: root.now
-                    running: false
+                accounts: root.accounts
+                lang: root.lang
+                now: root.now
+                running: false
 {card_limits}
-                    }}
-                }}
             }}
         }}
     }}
@@ -403,9 +831,57 @@ Item {{
 """
 
 
-def render_header(app, qml_path, png_path, transparent=False):
-    """Draws the header (alone, or at the top of the whole widget); returns how many bad texts it shows, or None if the
-    test QML does not load. transparent: the image keeps the transparency around the frame."""
+def header_problems(header, width, active):
+    """Problems of the title and of the badge of the active account (active: the account, or None)."""
+    problems = []
+    titles = named(header, "title")
+    if len(titles) != 1:
+        problems.append(f"{len(titles)} titles (objectName \"title\"), expected 1")
+    for title in titles:
+        if title.isVisible() and title.property("truncated"):
+            problems.append(f"the title {title.property('text')!r} is truncated (it must be whole or hidden)")
+        if width >= 588 and not title.isVisible():
+            problems.append(f"the title is hidden at {width}, where it fits")
+    if active is None:
+        return problems
+    names = visible_named(header, "activeName")
+    if len(names) != 1:
+        problems.append(f"{len(names)} visible badges of the active account (objectName \"activeName\"), expected 1")
+    expected = ("⚠ " if active.get("shared") is True else "✦ ") + shown_name(active["name"])
+    room = width - HEADER_AROUND_BADGE
+    for name in names:
+        text = name.property("text")
+        if text != expected:
+            problems.append(f"the active badge shows {text!r}, expected {expected!r}")
+        if name.property("truncated"):
+            problems.append(f"the active badge {text!r} is truncated")
+        if name.property("lineCount") > 1:
+            # the last resort: only a name wider than the whole room of the badge wraps
+            if name.property("implicitWidth") <= room - TOLERANCE:
+                problems.append(f"the active badge {text!r} wraps, but its {name.property('implicitWidth'):.0f} px fit"
+                                f" in {room:.0f}")
+        elif name.property("implicitWidth") > name.width() + 0.5:
+            problems.append(f"the active badge {text!r} is {name.width():.1f} wide, its text"
+                            f" {name.property('implicitWidth'):.1f}")
+        right = name.mapToItem(header, QPointF(name.width(), 0)).x()
+        if right > width + 0.5:
+            problems.append(f"the active badge ends at {right:.1f}, past the column of {width}")
+        # the text inside its badge (the rounded rectangle around it)
+        badge = name.parentItem()
+        left, end = name.mapToItem(badge, QPointF(0, 0)).x(), name.mapToItem(badge, QPointF(name.width(), 0)).x()
+        if left < -0.5 or end > badge.width() + 0.5:
+            problems.append(f"the active name spans {left:.1f} to {end:.1f}, past its badge of {badge.width():.1f}")
+    return problems
+
+
+def render_header(app, qml_path, png_path, width, transparent=False, grid=False, lang="en", active_name=None,
+                  switched=None):
+    """Draws the header (alone, or at the top of the whole widget) in a column of that width; returns (bad texts or
+    an overflow in the header, cards that fail a check), or None if the test QML does not load. The header must fit
+    in the width: it is not wider and no visible item goes past its right edge; the title is whole or hidden; the
+    active account shows its whole name. transparent: the image keeps the transparency around the frame. grid: the
+    whole widget, whose CardGrid is measured as in render(). active_name: the active account was renamed. switched:
+    the name in the message of an activated account, which must be shown whole (the message wraps, never cut)."""
     view = QQuickView()
     if transparent:
         view.setColor(QColor(0, 0, 0, 0))
@@ -416,13 +892,46 @@ def render_header(app, qml_path, png_path, transparent=False):
         return None
     view.setResizeMode(QQuickView.ResizeMode.SizeViewToRootObject)
     view.show()
-    result = {"bad": 0}
+    result = {"bad": 0, "cards": 0}
+    active = next((a for a in header_data(active_name) if a.get("active")), None)
 
     def measure():
         try:
+            if grid:
+                result["cards"] = check_grid(view.rootObject(), lang, width)
             header = view.rootObject().findChild(QQuickItem, "header")
             shown = texts(header)
             problems = [f"shows {t!r}" for t in shown if any(bad in t for bad in BAD_TEXTS)]
+            if header.width() > width + 0.5:
+                problems.append(f"is {header.width():.1f} wide, the column is {width}")
+            visible = [c for c in header.childItems() if c.isVisible()]
+            right = max((c.mapToItem(header, QPointF(c.width(), 0)).x() for c in visible), default=0)
+            if right > width + 0.5:
+                problems.append(f"an item ends at {right:.1f}, past the column of {width}")
+            problems += header_problems(header, width, active)
+            if switched:
+                probe = view.rootObject().findChild(QQuickItem, "probe")
+                messages = [c for c in text_items(header)
+                            if shown_name(switched) in c.property("text") and c.objectName() != "activeName"]
+                # the name has no break point (non-breaking hyphens) and the message is at least as wide as the name:
+                # the name stays on one line
+                need = text_width(probe, shown_name(switched), STATUS_FONT)
+                # whole or hidden: hidden only when even without the title the name has no room beside the badge of
+                # the active account (the dot, the button and the spacing around); shown at 588 or more
+                badges = [n.parentItem() for n in visible_named(header, "activeName")]
+                room = width - (HEADER_AROUND_BADGE - 16) - sum(b.width() for b in badges)
+                fits = room >= text_width(probe, shown_name(switched) + "…", STATUS_FONT) + TOLERANCE
+                if len(messages) > 1 or ((width >= 588 or fits) and not messages):
+                    problems.append(f"{len(messages)} visible messages with {switched!r}, expected 1"
+                                    f" (room {room:.0f})")
+                for message in messages:
+                    if message.property("truncated"):
+                        problems.append(f"the message {message.property('text')!r} is truncated")
+                    if message.width() <= 0:
+                        problems.append(f"the message {message.property('text')!r} has no room")
+                    elif message.width() + 0.5 < need:
+                        problems.append(f"the message is {message.width():.1f} wide, the name {need:.1f}: the name"
+                                        f" breaks")
             result["bad"] = len(problems)
             print(f"  header {header.width():.0f}: {' | '.join(repr(t) for t in shown)}")
             for problem in problems:
@@ -433,7 +942,29 @@ def render_header(app, qml_path, png_path, transparent=False):
 
     QTimer.singleShot(500, measure)
     app.exec()
-    return result["bad"]
+    return result["bad"], result["cards"]
+
+
+def header_runs(app, out, suffix, width, lang, demo):
+    """Draws the header at that width: with the accounts of the file and, without demo, with the active account
+    renamed to a long and to a very long name, and with the message of an account with hyphens just activated. Returns
+    how many problems the header has, or None if a test QML does not load."""
+    cases = [("", None, "")]
+    if not demo:
+        cases += [("-long", LONG_NAME, ""), ("-verylong", VERY_LONG_NAME, ""), ("-switched", None, HYPHEN_NAME)]
+    bad = 0
+    for tail, active_name, switched in cases:
+        qml_path = out / f"header-{suffix}{tail}.qml"
+        qml_path.write_text(header_qml(width, lang, demo, active_name, switched), encoding="utf-8")
+        if tail:
+            print(f"width {width}, header{' with active ' + active_name if active_name else ''}"
+                  f"{' with the message of ' + switched if switched else ''}:")
+        count = render_header(app, qml_path, out / f"header-{suffix}{tail}.png", width, active_name=active_name,
+                              switched=switched or None)
+        if count is None:
+            return None
+        bad += count[0]
+    return bad
 
 
 def main():
@@ -458,23 +989,47 @@ def main():
         qml_path = out / f"cards-{suffix}.qml"
         qml_path.write_text(test_qml(width, args.lang, args.demo), encoding="utf-8")
         print(f"width {width}:")
-        count = render(app, qml_path, out / f"cards-{suffix}.png", args.lang)
+        count = render(app, qml_path, out / f"cards-{suffix}.png", width, args.lang)
         broken = broken or count is None
         total += count or 0
-        qml_path = out / f"header-{suffix}.qml"
-        qml_path.write_text(header_qml(width, args.lang, args.demo), encoding="utf-8")
-        count = render_header(app, qml_path, out / f"header-{suffix}.png")
+        # fewer cards than columns: every card still one column wide
+        if not args.demo:
+            for name, data in small_sets().items():
+                qml_path = out / f"cards-{suffix}-{name}.qml"
+                qml_path.write_text(test_qml(width, args.lang, args.demo, data), encoding="utf-8")
+                print(f"width {width}, set {name!r}:")
+                count = render(app, qml_path, out / f"cards-{suffix}-{name}.png", width, args.lang)
+                broken = broken or count is None
+                total += count or 0
+        count = header_runs(app, out, suffix, width, args.lang, args.demo)
         broken = broken or count is None
         header_bad += count or 0
         if args.demo:
+            # the whole widget (the image of the README): the grid as wide as the column, its cards measured too
             qml_path = out / f"shot-{suffix}.qml"
             qml_path.write_text(shot_qml(width, args.lang), encoding="utf-8")
-            count = render_header(app, qml_path, out / f"shot-{suffix}.png", transparent=True)
+            print(f"width {width}, whole widget:")
+            count = render_header(app, qml_path, out / f"shot-{suffix}.png", width, transparent=True, grid=True,
+                                  lang=args.lang)
+            broken = broken or count is None
+            header_bad += count[0] if count else 0
+            total += count[1] if count else 0
+    # the header alone at widths between the narrow and the wide ones, where the messages wrap
+    if not args.demo:
+        for width in HEADER_WIDTHS:
+            count = header_runs(app, out, f"{args.lang}-{width}", width, args.lang, args.demo)
             broken = broken or count is None
             header_bad += count or 0
+    # the built cases must reach the short and the below rows at 216, or those rows were not checked
+    if not args.demo and 216 in args.widths and not broken:
+        missing = [mode for mode in MODES if mode not in modes_seen]
+        if missing:
+            print(f"MODE CHECK: no card drawn in badgeMode {missing}")
+            total += len(missing)
     print(f"images in {out}")
     drawn = ("test QML did not load" if broken else
-             f"{total} card(s) past the edge or failing a text or icon check, {header_bad} bad text(s) in the header")
+             f"{total} card(s) past the edge or failing a text or icon check,"
+             f" {header_bad} bad text(s) or overflow(s) in the header")
     print(f"result: {'compiles' if ok else 'does NOT compile'}, {drawn}, {len(runtime_errors)} runtime error(s)")
     sys.exit(0 if ok and not broken and total == 0 and header_bad == 0 and not runtime_errors else 1)
 

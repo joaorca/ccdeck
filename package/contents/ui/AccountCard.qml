@@ -5,7 +5,7 @@
 // author:      João R C Almeida
 // created:     2026-11-28
 // type:        read
-// usage:       delegate of the cards grid in main.qml
+// usage:       delegate of CardGrid.qml
 // =============================================================
 import QtQuick
 import QtQuick.Controls as Controls
@@ -30,9 +30,48 @@ Rectangle {
     // click on a card that is not active and not static (Codex, Kiro)
     signal activate(var account)
 
-    // login badge: yellow under loginWarnDays days, red under loginAlertDays
-    function loginLabel(login) {
-        return Logic.loginLabel(login, card.lang);
+    // badges of a Claude card before the position, in this order: "shared" and the login badge (under loginWarnDays
+    // days: yellow, red under loginAlertDays); the badge of the #1 takes the place of the position
+    readonly property var badgeKinds: {
+        var a = modelData, kinds = [];
+        if (a.static)
+            return kinds;
+        if (a.shared === true)
+            kinds.push({kind: "shared", tint: "#b48cf0"});
+        if (a.login && a.login.days < loginWarnDays)
+            kinds.push({kind: "login", tint: a.login.days < loginAlertDays ? "#ff747b" : "#ffce68"});
+        return kinds;
+    }
+    readonly property bool isFirst: !modelData.static && modelData.rank === 1
+    readonly property bool hasPosition: !modelData.static && modelData.rank !== 1
+    // the name is never cut: "long" when the name row fits with the long badges, "short" when it fits with the short
+    // ones ("3d", the icon for "shared"), "below" otherwise (the badges and the position go to a row under the name)
+    readonly property real nameRoom: width - 9 - 28 - 9 - 9
+    readonly property string badgeMode: nameRowWidth(false) <= nameRoom ? "long"
+        : nameRowWidth(true) <= nameRoom ? "short" : "below"
+    readonly property var badges: badgeKinds.map(b => ({label: badgeLabel(b.kind, badgeMode !== "long"), tint: b.tint}))
+    FontMetrics { id: badgeFont; font.pixelSize: 10; font.weight: Font.DemiBold }
+    FontMetrics { id: rankFont; font.pixelSize: 11 }
+
+    function badgeLabel(kind, short) {
+        return Logic.badgeLabel(kind, card.modelData, short, card.lang, card.highPct);
+    }
+
+    // width of a badge: its text + 10, or 22 for the icon badge (empty label)
+    function badgeWidth(label) {
+        return label === "" ? 22 : Math.ceil(badgeFont.advanceWidth(label)) + 10;
+    }
+
+    // width the name row asks for with the long or the short badges: name, badges and position, 6 px between each two
+    // (each rounded up to a whole pixel, as the layout does)
+    function nameRowWidth(short) {
+        var widths = [Math.ceil(accountName.implicitWidth)];
+        badgeKinds.forEach(b => widths.push(badgeWidth(badgeLabel(b.kind, short))));
+        if (isFirst)
+            widths.push(badgeWidth(badgeLabel("first", short)));
+        if (hasPosition)
+            widths.push(Math.ceil(rankFont.advanceWidth(rankLabel(modelData.rank))));
+        return widths.reduce((sum, w) => sum + w, 0) + 6 * (widths.length - 1);
     }
 
     // position in the suggestion: "#2" / "2º"
@@ -62,32 +101,38 @@ Rectangle {
         return Logic.cardTip(a, card.lang, card.now);
     }
 
+    // a badge, never cut (badgeMode picks the labels that fit); an empty label shows the icon of "shared"
     component Pill: Rectangle {
         id: pill
+        objectName: "badge"
         required property string label
         required property color tint
-        implicitWidth: Math.ceil(pillText.implicitWidth) + 10
+        implicitWidth: label === "" ? 22 : Math.ceil(pillText.implicitWidth) + 10
         implicitHeight: 16
-        // shrinks with an ellipsis when the name row does not fit; the whole text is in the card tooltip
-        // fillWidth with the text size as maximum: without it the layout keeps the badge at its preferred size
-        Layout.fillWidth: true
-        Layout.minimumWidth: Math.min(implicitWidth, 20)
-        Layout.preferredWidth: implicitWidth
-        Layout.maximumWidth: implicitWidth
+        Layout.minimumWidth: implicitWidth
         radius: 8
         color: Qt.rgba(tint.r, tint.g, tint.b, 0.18)
         border.width: 1
         border.color: Qt.rgba(tint.r, tint.g, tint.b, 0.6)
         Text {
             id: pillText
+            visible: pill.label !== ""
             anchors.centerIn: parent
-            width: Math.min(Math.ceil(implicitWidth), pill.width - 8)
-            elide: Text.ElideRight
             text: pill.label
             textFormat: Text.PlainText
             color: pill.tint
             font.pixelSize: 10
             font.weight: Font.DemiBold
+        }
+        Kirigami.Icon {
+            visible: pill.label === ""
+            anchors.centerIn: parent
+            width: 12
+            height: 12
+            source: "system-users-symbolic"
+            fallback: "group"
+            isMask: true
+            color: pill.tint
         }
     }
 
@@ -104,7 +149,8 @@ Rectangle {
         readonly property var expected: window && window.expected !== undefined ? window.expected : null
         // no reset, or a reset already past: the window has turned over
         readonly property bool closed: Logic.closed(window, card.now)
-        readonly property color levelColor: pct >= card.highPct ? "#ff747b" : pct >= card.midPct ? "#ffce68" : "#5ee0a0"
+        // gray with no data or at 0%, then green, yellow and red by the limits
+        readonly property color levelColor: Logic.pctColor(pct, card.highPct, card.midPct)
         // orange: usage more than 5 points above the mark; ccdeck_data.py decides (PACE_MARGIN). The red of 80% or
         // more stays
         readonly property bool overPace: !!window && window.overPace === true
@@ -125,7 +171,7 @@ Rectangle {
             }
             Text {
                 text: usage.pct === null ? "—" : usage.pct + "%"
-                color: usage.pct === null ? "#aeb6be" : usage.levelColor
+                color: usage.levelColor
                 font.pixelSize: 15
                 font.weight: Font.Bold
             }
@@ -182,15 +228,23 @@ Rectangle {
     }
 
     Layout.fillWidth: true
-    Layout.preferredHeight: 84
+    // taller with the badge row under the name, and with each extra line of a name that wraps; the cards of a grid
+    // row take the height of the tallest
+    Layout.preferredHeight: (badgeMode === "below" ? 84 + 16 + 5 : 84)
+        + (accountName.lineCount > 1
+            ? accountName.implicitHeight * (accountName.lineCount - 1) / accountName.lineCount : 0)
+    Layout.fillHeight: true
     Layout.minimumWidth: 0
     radius: 10
     color: hover.hovered && !modelData.active && !modelData.static && !card.running ? "#d848535d" : "#b8343b42"
     border.width: modelData.active ? 2 : 1
     border.color: modelData.active ? "#8de4bb" : modelData.rank === 1 ? "#4fb3c8" : "#59626b"
 
+    // from the top: on a card stretched to the height of a taller one in its grid row, the rows stay aligned
     RowLayout {
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
         anchors.margins: 9
         spacing: 9
         // generic icon of the theme, by the kind of the card: a terminal for the Claude Code accounts, code for Codex,
@@ -218,33 +272,41 @@ Rectangle {
             Layout.minimumWidth: 0
             spacing: 5
             RowLayout {
+                objectName: "nameRow"
                 Layout.fillWidth: true
                 spacing: 6
+                // the name and its badges, from the left; the position stays on the right
+                Row {
+                    spacing: 6
+                    Layout.fillWidth: !subtitle.visible
+                    Layout.minimumWidth: implicitWidth
+                    Text {
+                        id: accountName
+                        objectName: "accountName"
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: Logic.unbreakable(card.modelData.name)
+                        textFormat: Text.PlainText
+                        color: "#f1f3f5"
+                        font.pixelSize: 13
+                        font.weight: Font.Bold
+                        // never cut: the badges get short or go below the name instead; as a last resort, a name wider
+                        // than the whole row wraps into more lines
+                        width: Math.min(implicitWidth, card.nameRoom)
+                        wrapMode: Text.Wrap
+                    }
+                    Repeater {
+                        model: card.badgeMode === "below" ? [] : card.badges
+                        delegate: Pill {
+                            required property var modelData
+                            anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                            label: modelData.label
+                            tint: modelData.tint
+                        }
+                    }
+                }
                 Text {
-                    text: card.modelData.name
-                    textFormat: Text.PlainText
-                    color: "#f1f3f5"
-                    font.pixelSize: 13
-                    font.weight: Font.Bold
-                    // shrinks with an ellipsis down to 60 px when the row does not fit; the
-                    // whole name is in the card tooltip
-                    elide: Text.ElideRight
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: Math.min(implicitWidth, 60)
-                    Layout.preferredWidth: implicitWidth
-                    Layout.maximumWidth: implicitWidth
-                }
-                Pill {
-                    visible: card.modelData.shared === true
-                    label: Tr.tr(card.lang, "shared")
-                    tint: "#b48cf0"
-                }
-                Pill {
-                    visible: !!card.modelData.login && card.modelData.login.days < card.loginWarnDays
-                    label: card.modelData.login ? card.loginLabel(card.modelData.login) : ""
-                    tint: card.modelData.login && card.modelData.login.days < card.loginAlertDays ? "#ff747b" : "#ffce68"
-                }
-                Text {
+                    id: subtitle
+                    visible: text !== ""
                     text: card.subtitle(card.modelData)
                     textFormat: Text.PlainText
                     // yellow when the last read of the Kiro failed
@@ -255,15 +317,44 @@ Rectangle {
                     Layout.minimumWidth: 0
                 }
                 Text {
-                    visible: !card.modelData.static && card.modelData.rank !== 1
-                    text: card.modelData.static ? "" : card.rankLabel(card.modelData.rank)
+                    visible: card.hasPosition && card.badgeMode !== "below"
+                    text: card.hasPosition ? card.rankLabel(card.modelData.rank) : ""
                     color: "#aeb6be"
                     font.pixelSize: 11
                 }
                 Pill {
-                    visible: card.modelData.rank === 1
+                    visible: card.isFirst && card.badgeMode !== "below"
                     // "use" only when the #1 can be suggested (not active, not out of the suggestion, under 80%)
-                    label: Logic.suggestion([card.modelData], card.highPct) ? Tr.tr(card.lang, "#%1 · use", [1]) : card.rankLabel(1)
+                    label: card.badgeLabel("first", card.badgeMode !== "long")
+                    tint: "#4fb3c8"
+                }
+            }
+            // "below": the badges (short) and the position under the name
+            RowLayout {
+                objectName: "badgeRow"
+                visible: card.badgeMode === "below"
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: card.badgeMode === "below" ? card.badges : []
+                    delegate: Pill {
+                        required property var modelData
+                        label: modelData.label
+                        tint: modelData.tint
+                    }
+                }
+                Item {
+                    Layout.fillWidth: true
+                }
+                Text {
+                    visible: card.hasPosition
+                    text: card.hasPosition ? card.rankLabel(card.modelData.rank) : ""
+                    color: "#aeb6be"
+                    font.pixelSize: 11
+                }
+                Pill {
+                    visible: card.isFirst
+                    label: card.badgeLabel("first", true)
                     tint: "#4fb3c8"
                 }
             }

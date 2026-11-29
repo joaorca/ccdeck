@@ -229,27 +229,18 @@ PlasmoidItem {
                 contentWidth: availableWidth
                 Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
 
-                GridLayout {
-                    id: grid
-                    // cards of at least 290 px: the number of columns follows the width of the widget
-                    readonly property int cardMinWidth: 290
+                // the cards: the Claude Code accounts, then Codex and Kiro, in the order of the data
+                CardGrid {
                     width: scroll.availableWidth
-                    columns: Math.max(1, Math.floor((width + columnSpacing) / (cardMinWidth + columnSpacing)))
-                    columnSpacing: 8
-                    rowSpacing: 8
-                    Repeater {
-                        model: root.accounts
-                        delegate: AccountCard {
-                            lang: root.lang
-                            now: root.now
-                            running: root.running
-                            highPct: root.highPct
-                            midPct: root.midPct
-                            loginWarnDays: root.loginWarnDays
-                            loginAlertDays: root.loginAlertDays
-                            onActivate: account => root.switchAccount(account)
-                        }
-                    }
+                    accounts: root.accounts
+                    lang: root.lang
+                    now: root.now
+                    running: root.running
+                    highPct: root.highPct
+                    midPct: root.midPct
+                    loginWarnDays: root.loginWarnDays
+                    loginAlertDays: root.loginAlertDays
+                    onActivate: account => root.switchAccount(account)
                 }
             }
         }

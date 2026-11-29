@@ -71,6 +71,12 @@ function loginLabel(login, lang) {
     return Tr.tr(lang, "login %1d", [Math.floor(login.days)]);
 }
 
+// a name as shown on screen: its hyphens do not break the line (U+2011, non-breaking hyphen), so that a name that
+// wraps with the text around it stays whole on one line
+function unbreakable(name) {
+    return String(name).replace(/-/g, "\u2011");
+}
+
 // position in the suggestion: "#2" / "2º"
 function rankLabel(rank, lang) {
     return Tr.tr(lang, "#%1", [rank]);
@@ -92,6 +98,33 @@ function formatDate(iso, lang, withTime) {
 // a window without a reset, or with a reset already past, is closed
 function closed(info, now) {
     return !info || !info.resetsAt || Date.parse(info.resetsAt) <= now;
+}
+
+// text of a badge of a Claude card ("shared", "login" or "first", the badge of the #1), long or short: short when the
+// name row has no room for the long ones (the name is never cut). The short "shared" is "": the badge shows an icon
+function badgeLabel(kind, a, short, lang, highPct) {
+    if (kind === "shared")
+        return short ? "" : Tr.tr(lang, "shared");
+    if (kind === "login") {
+        if (!short)
+            return loginLabel(a.login, lang);
+        var days = a.login.days;
+        if (days < 0)
+            return Tr.tr(lang, "expired");
+        if (days < 1)
+            return Tr.tr(lang, "%1h", [Math.max(1, Math.floor(days * 24))]);
+        return Tr.tr(lang, "%1d", [Math.floor(days)]);
+    }
+    if (kind === "first")
+        return !short && suggestion([a], highPct) ? Tr.tr(lang, "#%1 · use", [1]) : rankLabel(1, lang);
+    return "";
+}
+
+// color of a percentage: gray with no data or 0% (nothing used), green under midPct, yellow under highPct, red above
+function pctColor(pct, highPct, midPct) {
+    if (pct === null || pct === undefined || pct === 0)
+        return "#aeb6be";
+    return pct >= highPct ? "#ff747b" : pct >= midPct ? "#ffce68" : "#5ee0a0";
 }
 
 // reset of a window for the tooltip: "Dec 2, 04:59 (in 3d 12h)", or only the time when it is today
