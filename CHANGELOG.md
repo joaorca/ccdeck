@@ -5,6 +5,15 @@ All notable changes to ccdeck are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-11-28
+
+### Added
+
+- Kiro card, after the Codex card: the credits of the month (used, limit and percentage), the renewal day and the
+  plan, read with `kiro-cli` (optional) at most every 10 minutes and kept in a cache
+  (`~/.cache/ccdeck/kiro.json`). When a read fails, the card keeps the last good read, with a yellow subtitle and
+  the problem in its tooltip. Without `kiro-cli`, or without credit data, the card does not appear.
+
 ## [2.0.0] - 2026-11-28
 
 First public version. After upgrading, fill in **Shared accounts** in the widget settings: until then, no account is
@@ -51,4 +60,5 @@ Versions 1.x (up to 1.7.0) were developed privately, in Portuguese, without a pu
 `ccswap list --json`, switching on click, the suggested order, the Codex card, the login badge, the pace mark on the
 7-day bar and the Plasma notification at 80%.
 
+[2.1.0]: https://github.com/joaorca/ccdeck/releases/tag/v2.1.0
 [2.0.0]: https://github.com/joaorca/ccdeck/releases/tag/v2.0.0

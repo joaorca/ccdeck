@@ -104,8 +104,77 @@ function resetText(info, lang, now) {
     return time + " (" + Tr.tr(lang, "in %1", [countdown(info.resetsAt, lang, now)]) + ")";
 }
 
+// whole number in the format of the language: "1,820" / "1.820"; "—" without a number
+function wholeNumber(value, lang) {
+    if (typeof value !== "number" || !isFinite(value))
+        return "—";
+    return Math.round(value).toLocaleString(Qt.locale(Tr.localeName(lang)), "f", 0);
+}
+
+// a day without time ("2026-12-01") in the language: "Dec 1" / "01/12"; built from its parts, so that it is the same
+// day in any time zone
+function dayText(day, lang) {
+    var parts = String(day).split("-");
+    var when = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    return when.toLocaleString(Qt.locale(Tr.localeName(lang)), Tr.dateFormat(lang, false));
+}
+
+// text of the code of a problem of the Kiro card
+function kiroProblemText(problem, lang) {
+    return Tr.tr(lang, problem && problem.code === "kiro_timeout" ? "kiro-cli took too long" : "kiro-cli failed");
+}
+
+// text below the credits bar of the Kiro card: "1,820 of 10,000 · renews Dec 1", "1,820 credits used" without a
+// limit, "Not read yet" when it was never read
+function kiroBarText(a, lang) {
+    var credits = a.credits;
+    if (!credits)
+        return Tr.tr(lang, "Not read yet");
+    var used = wholeNumber(credits.used, lang);
+    if (credits.limit === null || credits.limit === undefined)
+        return Tr.tr(lang, "%1 credits used", [used]);
+    var limit = wholeNumber(credits.limit, lang);
+    return credits.resetsOn ? Tr.tr(lang, "%1 of %2 · renews %3", [used, limit, dayText(credits.resetsOn, lang)])
+        : Tr.tr(lang, "%1 of %2", [used, limit]);
+}
+
+// subtitle of the Kiro card: "KIRO POWER · read Nov 28", or "Not read yet" when it was never read
+function kiroSubtitle(a, lang) {
+    if (!a.credits)
+        return Tr.tr(lang, "Not read yet");
+    var parts = [];
+    if (a.plan)
+        parts.push(a.plan);
+    if (a.readAt)
+        parts.push(Tr.tr(lang, "read %1", [formatDate(a.readAt, lang, false)]));
+    return parts.join(" · ");
+}
+
+// tooltip of the Kiro card
+function kiroTip(a, lang) {
+    if (!a.credits)
+        return [a.name, Tr.tr(lang, "Not read yet")].concat(a.problem
+            ? [kiroProblemText(a.problem, lang) + (a.problem.detail ? ": " + a.problem.detail : "")] : []).join(" · ");
+    var credits = a.credits;
+    var used = wholeNumber(credits.used, lang);
+    var parts = [a.name];
+    if (a.plan)
+        parts.push(a.plan);
+    parts.push(credits.limit === null || credits.limit === undefined ? Tr.tr(lang, "%1 credits used", [used])
+        : Tr.tr(lang, "Credits this month: %1 of %2", [used, wholeNumber(credits.limit, lang)]));
+    if (credits.resetsOn)
+        parts.push(Tr.tr(lang, "Renews %1", [dayText(credits.resetsOn, lang)]));
+    if (a.readAt)
+        parts.push(Tr.tr(lang, "Read at %1", [formatDate(a.readAt, lang, true)]));
+    if (a.problem)
+        parts.push(Tr.tr(lang, "Last read failed: %1", [a.problem.detail || kiroProblemText(a.problem, lang)]));
+    return parts.join(" · ");
+}
+
 // tooltip of a card
 function cardTip(a, lang, now) {
+    if (a.kind === "kiro")
+        return kiroTip(a, lang);
     var windows = " · " + Tr.tr(lang, "5h: %1", [resetText(a.fiveHour, lang, now)])
         + " · " + Tr.tr(lang, "7d: %1", [resetText(a.sevenDay, lang, now)]);
     if (a.static)

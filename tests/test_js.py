@@ -25,7 +25,18 @@ Plasmoid, no Date.now(); the clock comes in "now" (milliseconds, like Date.now()
         -> "no open window" without info, without resetsAt or with resetsAt <= now;
         "HH:mm (in <countdown>)" when the reset is today; else "<date and time> (in <countdown>)"
     cardTip(account, lang, now) -> tooltip of the card, the same text the widget shows today, plus
-        "Login expired %1" when login.days < 0, and no "null" when free is null.
+        "Login expired %1" when login.days < 0, and no "null" when free is null. The Kiro card (kind "kiro"):
+        "Kiro · <plan> · <credits> · Renews <day> · Read at <date and time>", where <credits> is
+        "Credits this month: <used> of <limit>" or, without a limit, "<used> credits used"; "Renews" only with
+        resetsOn. A problem adds " · Last read failed: <detail, or the text of the code when it is empty>". Never read
+        (credits null): "Kiro · Not read yet · <text of the code>[: <detail>]".
+    kiroBarText(account, lang) -> text below the credits bar of the Kiro card: "<used> of <limit> · renews <day>",
+        "<used> credits used" without a limit, "Not read yet" with credits null.
+    kiroSubtitle(account, lang) -> subtitle of the Kiro card: "<plan> · read <day>", or "Not read yet" when it was
+        never read.
+    The numbers of the Kiro card are whole, in the format of the language ("1,820" / "1.820"); the days have no time
+    ("Dec 1" / "01/12", the dateFormat without time). Codes of the problem: "kiro_timeout" ("kiro-cli took too long")
+    and "kiro_failed" ("kiro-cli failed").
 
 translations.js keeps resolve, tr, errorText, localeName and dateFormat, and the ERRORS and CATALOG tables. The
 timeout message has no number: "ccswap took too long. Refresh to check the active account".
@@ -129,6 +140,36 @@ CODEX = {"kind": "codex", "name": "Codex", "static": True, "active": False,
          "sevenDay": {"pct": 10, "resetsAt": "2026-12-01T00:00:00Z", "expected": None, "overPace": False}}
 
 
+def kiro(**kw):
+    """The Kiro card as ccdeck_data.py writes it (made-up data); kw replaces the fields."""
+    data = {"kind": "kiro", "name": "Kiro", "static": True, "active": False, "plan": "KIRO POWER",
+            "readAt": "2026-11-28T11:50:00Z",
+            "credits": {"used": 1819.81, "limit": 10000, "pct": 18, "resetsOn": "2026-12-01"},
+            "problem": None}
+    data.update(kw)
+    return data
+
+
+KIRO_NO_LIMIT = {"used": 1819.81, "limit": None, "pct": None, "resetsOn": "2026-12-01"}
+FAILED = {"code": "kiro_failed", "detail": "token expired"}
+TIMEOUT = {"code": "kiro_timeout", "detail": ""}
+NEVER_READ = {"plan": None, "readAt": None, "credits": None}
+# the new texts of the Kiro card and their pt_BR
+KIRO_TEXTS = {
+    "Credits": "Créditos",
+    "%1 of %2 · renews %3": "%1 de %2 · renova em %3",
+    "%1 credits used": "%1 créditos usados",
+    "read %1": "lido %1",
+    "Credits this month: %1 of %2": "Créditos do mês: %1 de %2",
+    "Read at %1": "Lido em %1",
+    "Renews %1": "Renova em %1",
+    "Not read yet": "Ainda não lido",
+    "Last read failed: %1": "A última leitura falhou: %1",
+    "kiro-cli took too long": "kiro-cli demorou demais",
+    "kiro-cli failed": "kiro-cli falhou",
+}
+
+
 @unittest.skipUnless(QQmlEngine is not None, "PyQt6 (python3-pyqt6) is not installed")
 class JsTestCase(unittest.TestCase):
     path = None
@@ -192,6 +233,11 @@ class AlertTest(JsTestCase):
         codex = dict(CODEX, fiveHour={"pct": 95, "resetsAt": iso(60)})
         self.assertEqual(self.js.call("alertDecision", codex, {})["crossed"], [])
 
+    def test_skips_kiro(self):
+        account = kiro(credits={"used": 9500, "limit": 10000, "pct": 95, "resetsOn": "2026-12-01"})
+        decision = self.js.call("alertDecision", account, {})
+        self.assertEqual(decision, {"alerted": {}, "crossed": []})
+
     def test_no_active_account(self):
         self.assertEqual(self.js.call("alertDecision", None, {})["crossed"], [])
 
@@ -245,6 +291,10 @@ class SuggestionTest(JsTestCase):
 
     def test_no_first(self):
         self.assertIsNone(self.suggested([card(rank=2), card(rank=3)]))
+
+    def test_ignores_kiro(self):
+        self.assertEqual(self.suggested(self.accounts() + [CODEX, kiro()]), "first")
+        self.assertIsNone(self.suggested([card(rank=2), CODEX, kiro()]))
 
     def test_limit_comes_from_the_caller(self):
         five = {"pct": 85, "resetsAt": iso(60)}
@@ -345,6 +395,109 @@ class CardTipTest(JsTestCase):
                 for bad in ("null", "undefined", "NaN"):
                     self.assertNotIn(bad, tip)
 
+    def test_kiro(self):
+        self.assertEqual(self.tip(kiro(), "en"),
+                         "Kiro · KIRO POWER · Credits this month: 1,820 of 10,000 · Renews Dec 1"
+                         " · Read at Nov 28, 11:50")
+        self.assertEqual(self.tip(kiro(), "pt_BR"),
+                         "Kiro · KIRO POWER · Créditos do mês: 1.820 de 10.000 · Renova em 01/12"
+                         " · Lido em 28/11 11:50")
+
+    def test_kiro_with_a_problem_keeps_the_last_read(self):
+        account = kiro(readAt="2026-11-25T09:00:00Z", problem=FAILED)
+        self.assertEqual(self.tip(account, "en"),
+                         "Kiro · KIRO POWER · Credits this month: 1,820 of 10,000 · Renews Dec 1"
+                         " · Read at Nov 25, 09:00 · Last read failed: token expired")
+        self.assertEqual(self.tip(account, "pt_BR"),
+                         "Kiro · KIRO POWER · Créditos do mês: 1.820 de 10.000 · Renova em 01/12"
+                         " · Lido em 25/11 09:00 · A última leitura falhou: token expired")
+
+    def test_kiro_timeout_without_detail(self):
+        account = kiro(problem=TIMEOUT)
+        self.assertTrue(self.tip(account, "en").endswith(" · Last read failed: kiro-cli took too long"),
+                        self.tip(account, "en"))
+        self.assertTrue(self.tip(account, "pt_BR").endswith(" · A última leitura falhou: kiro-cli demorou demais"),
+                        self.tip(account, "pt_BR"))
+
+    def test_kiro_never_read(self):
+        self.assertEqual(self.tip(kiro(**NEVER_READ, problem=FAILED), "en"),
+                         "Kiro · Not read yet · kiro-cli failed: token expired")
+        self.assertEqual(self.tip(kiro(**NEVER_READ, problem=FAILED), "pt_BR"),
+                         "Kiro · Ainda não lido · kiro-cli falhou: token expired")
+        self.assertEqual(self.tip(kiro(**NEVER_READ, problem=TIMEOUT), "en"), "Kiro · Not read yet · kiro-cli took too long")
+        self.assertEqual(self.tip(kiro(**NEVER_READ, problem=TIMEOUT), "pt_BR"),
+                         "Kiro · Ainda não lido · kiro-cli demorou demais")
+
+    def test_kiro_without_limit(self):
+        self.assertEqual(self.tip(kiro(credits=KIRO_NO_LIMIT), "en"),
+                         "Kiro · KIRO POWER · 1,820 credits used · Renews Dec 1 · Read at Nov 28, 11:50")
+        self.assertEqual(self.tip(kiro(credits=KIRO_NO_LIMIT), "pt_BR"),
+                         "Kiro · KIRO POWER · 1.820 créditos usados · Renova em 01/12 · Lido em 28/11 11:50")
+
+    def test_kiro_without_renewal_day(self):
+        credits = {"used": 1819.81, "limit": 10000, "pct": 18, "resetsOn": None}
+        for lang in ("en", "pt_BR"):
+            with self.subTest(lang=lang):
+                tip = self.tip(kiro(credits=credits), lang)
+                self.assertNotIn("Renew", tip)
+                self.assertNotIn("Renova", tip)
+                for bad in ("null", "undefined", "NaN"):
+                    self.assertNotIn(bad, tip)
+
+    def test_kiro_is_not_chatgpt_or_codex(self):
+        for lang in ("en", "pt_BR"):
+            with self.subTest(lang=lang):
+                tip = self.tip(kiro(), lang)
+                for other in ("ChatGPT", "Codex", "5h:", "7d:", "session", "sessão"):
+                    self.assertNotIn(other, tip)
+
+
+class KiroTextTest(JsTestCase):
+    """Texts of the Kiro card outside the tooltip: below the credits bar and the subtitle."""
+    path = LOGIC
+
+    def text(self, name, account, lang):
+        try:
+            return self.js.call(name, account, lang)
+        except AssertionError as error:
+            if "of undefined" in str(error) and "apply" in str(error):
+                self.fail(f"logic.js has no function {name}(account, lang)")
+            raise
+
+    def test_bar_text(self):
+        self.assertEqual(self.text("kiroBarText", kiro(), "en"), "1,820 of 10,000 · renews Dec 1")
+        self.assertEqual(self.text("kiroBarText", kiro(), "pt_BR"), "1.820 de 10.000 · renova em 01/12")
+
+    def test_bar_text_with_a_problem_is_the_same(self):
+        self.assertEqual(self.text("kiroBarText", kiro(problem=FAILED), "en"), "1,820 of 10,000 · renews Dec 1")
+
+    def test_bar_text_without_limit(self):
+        self.assertEqual(self.text("kiroBarText", kiro(credits=KIRO_NO_LIMIT), "en"), "1,820 credits used")
+        self.assertEqual(self.text("kiroBarText", kiro(credits=KIRO_NO_LIMIT), "pt_BR"), "1.820 créditos usados")
+
+    def test_bar_text_never_read(self):
+        account = kiro(**NEVER_READ, problem=TIMEOUT)
+        self.assertEqual(self.text("kiroBarText", account, "en"), "Not read yet")
+        self.assertEqual(self.text("kiroBarText", account, "pt_BR"), "Ainda não lido")
+
+    def test_whole_numbers_in_the_language(self):
+        credits = {"used": 0.4, "limit": 1000000, "pct": 0, "resetsOn": "2026-12-01"}
+        self.assertEqual(self.text("kiroBarText", kiro(credits=credits), "en"), "0 of 1,000,000 · renews Dec 1")
+        self.assertEqual(self.text("kiroBarText", kiro(credits=credits), "pt_BR"), "0 de 1.000.000 · renova em 01/12")
+
+    def test_subtitle(self):
+        self.assertEqual(self.text("kiroSubtitle", kiro(), "en"), "KIRO POWER · read Nov 28")
+        self.assertEqual(self.text("kiroSubtitle", kiro(), "pt_BR"), "KIRO POWER · lido 28/11")
+
+    def test_subtitle_with_an_old_read(self):
+        account = kiro(readAt="2026-11-25T09:00:00Z", problem=FAILED)
+        self.assertEqual(self.text("kiroSubtitle", account, "en"), "KIRO POWER · read Nov 25")
+
+    def test_subtitle_never_read(self):
+        account = kiro(**NEVER_READ, problem=FAILED)
+        self.assertEqual(self.text("kiroSubtitle", account, "en"), "Not read yet")
+        self.assertEqual(self.text("kiroSubtitle", account, "pt_BR"), "Ainda não lido")
+
 
 def tr_keys():
     """English texts passed as literals to Tr.tr(lang, "...") in the QML and JS of the widget, with the file."""
@@ -375,6 +528,12 @@ class TranslationTest(JsTestCase):
         used = [(name, key) for name, key in keys] + [("ERRORS", v) for v in self.js.get("ERRORS").values()]
         missing = sorted({f"{name}: {key}" for name, key in used if key not in catalog})
         self.assertEqual(missing, [])
+
+    def test_kiro_texts_have_pt_br(self):
+        catalog = self.js.get("CATALOG")["pt_BR"]
+        for key, value in KIRO_TEXTS.items():
+            with self.subTest(key=key):
+                self.assertEqual(catalog.get(key), value)
 
     def test_placeholders_match(self):
         for key, value in self.js.get("CATALOG")["pt_BR"].items():

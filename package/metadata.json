@@ -3,11 +3,11 @@
     "KPlugin": {
         "Id": "io.github.joaorca.ccdeck",
         "Name": "ccdeck",
-        "Description": "Usage of the Claude Code accounts (from ccswap) and of Codex, refreshed every 60 seconds",
-        "Description[pt_BR]": "Uso das contas do Claude Code (pelo ccswap) e do Codex, atualizado a cada 60 segundos",
+        "Description": "Usage of the Claude Code accounts (from ccswap), of Codex and the Kiro credits, refreshed every 60 seconds",
+        "Description[pt_BR]": "Uso das contas do Claude Code (pelo ccswap), do Codex e os créditos do Kiro, atualizado a cada 60 segundos",
         "Icon": "utilities-system-monitor",
         "Category": "System Information",
-        "Version": "2.0.0",
+        "Version": "2.1.0",
         "License": "MIT",
         "Website": "https://github.com/joaorca/ccdeck",
         "Authors": [

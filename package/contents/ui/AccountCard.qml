@@ -27,7 +27,7 @@ Rectangle {
     required property int midPct
     required property int loginWarnDays
     required property int loginAlertDays
-    // click on a card that is not active and not static (Codex)
+    // click on a card that is not active and not static (Codex, Kiro)
     signal activate(var account)
 
     // login badge: yellow under loginWarnDays days, red under loginAlertDays
@@ -51,9 +51,10 @@ Rectangle {
         return Qt.locale(Tr.localeName(card.lang)).dayName(new Date(iso).getDay(), Locale.ShortFormat).replace(/\.$/, "");
     }
 
-    // subtitle of the Codex card: the day of the last session read
+    // subtitle of the Codex card (the day of the last session read) and of the Kiro card (plan and day of the read)
     function subtitle(a) {
-        if (!a.static) return "";
+        if (a.kind === "kiro") return Logic.kiroSubtitle(a, card.lang);
+        if (a.kind !== "codex") return "";
         return a.seenAt ? Tr.tr(card.lang, "ChatGPT · session of %1", [Logic.formatDate(a.seenAt, card.lang, false)]) : "ChatGPT";
     }
 
@@ -96,6 +97,8 @@ Rectangle {
         required property var window
         // weekday of the reset below the bar (7-day bar of the Claude accounts)
         property bool showWeekday: false
+        // text below the bar instead of the countdown (Kiro credits)
+        property string note: ""
         readonly property var pct: window && window.pct !== undefined ? window.pct : null
         // how much of the window has passed (7-day bar only): usage left of the mark is below the pace
         readonly property var expected: window && window.expected !== undefined ? window.expected : null
@@ -169,7 +172,7 @@ Rectangle {
         }
         Text {
             Layout.fillWidth: true
-            text: usage.pct === null ? Tr.tr(card.lang, "No data") : usage.closed ? Tr.tr(card.lang, "No open window")
+            text: usage.note ? usage.note : usage.pct === null ? Tr.tr(card.lang, "No data") : usage.closed ? Tr.tr(card.lang, "No open window")
                 : Tr.tr(card.lang, "in %1", [card.countdown(usage.window.resetsAt)])
                   + (usage.showWeekday ? " · " + card.weekday(usage.window.resetsAt) : "")
             color: "#aeb6be"
@@ -190,8 +193,8 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: 9
         spacing: 9
-        // generic icon of the theme: a terminal for the Claude Code accounts, code for Codex; green background on the
-        // active account
+        // generic icon of the theme, by the kind of the card: a terminal for the Claude Code accounts, code for Codex,
+        // code context for Kiro; green background on the active account
         Rectangle {
             Layout.alignment: Qt.AlignTop
             implicitWidth: 28
@@ -202,7 +205,8 @@ Rectangle {
                 anchors.centerIn: parent
                 width: 18
                 height: 18
-                source: card.modelData.static ? "format-text-code-symbolic" : "utilities-terminal-symbolic"
+                source: card.modelData.kind === "kiro" ? "code-context-symbolic"
+                    : card.modelData.kind === "codex" ? "format-text-code-symbolic" : "utilities-terminal-symbolic"
                 fallback: "utilities-terminal-symbolic"
                 // drawn in one color, so that it shows on the dark card with any icon theme
                 isMask: true
@@ -243,7 +247,8 @@ Rectangle {
                 Text {
                     text: card.subtitle(card.modelData)
                     textFormat: Text.PlainText
-                    color: "#aeb6be"
+                    // yellow when the last read of the Kiro failed
+                    color: card.modelData.problem ? "#ffce68" : "#aeb6be"
                     font.pixelSize: 11
                     elide: Text.ElideRight
                     Layout.fillWidth: true
@@ -265,8 +270,16 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12
-                Usage { Layout.fillWidth: true; Layout.preferredWidth: 1; label: Tr.tr(card.lang, "5 hours"); window: card.modelData.fiveHour }
-                Usage { Layout.fillWidth: true; Layout.preferredWidth: 1; label: Tr.tr(card.lang, "7 days"); window: card.modelData.sevenDay; showWeekday: !card.modelData.static }
+                Usage { visible: card.modelData.kind !== "kiro"; Layout.fillWidth: true; Layout.preferredWidth: 1; label: Tr.tr(card.lang, "5 hours"); window: card.modelData.fiveHour }
+                Usage { visible: card.modelData.kind !== "kiro"; Layout.fillWidth: true; Layout.preferredWidth: 1; label: Tr.tr(card.lang, "7 days"); window: card.modelData.sevenDay; showWeekday: !card.modelData.static }
+                // Kiro: one bar with the credits of the month
+                Usage {
+                    visible: card.modelData.kind === "kiro"
+                    Layout.fillWidth: true
+                    label: Tr.tr(card.lang, "Credits")
+                    window: card.modelData.kind === "kiro" ? card.modelData.credits : null
+                    note: card.modelData.kind === "kiro" ? Logic.kiroBarText(card.modelData, card.lang) : ""
+                }
             }
         }
     }

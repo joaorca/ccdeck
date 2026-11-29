@@ -2,7 +2,8 @@
 
 A KDE Plasma 6 widget that shows the usage of your Claude Code accounts as cards: the 5-hour and 7-day windows, the
 time until each reset and the account suggested for next use. Click a card to switch to that account. A Codex card
-shows the last limits recorded by the Codex CLI. The cards refresh every 60 seconds.
+shows the last limits recorded by the Codex CLI, and a Kiro card the credits of the month, read with `kiro-cli`.
+The cards refresh every 60 seconds.
 
 Unofficial; built for [ccswap](https://github.com/errhythm/ccswap).
 
@@ -20,9 +21,11 @@ Unofficial; built for [ccswap](https://github.com/errhythm/ccswap).
   - `kf6-kcmutils` (the settings page).
 - [ccswap](https://github.com/errhythm/ccswap), installed and with your accounts set up. The widget adds
   `~/.local/bin` to the `PATH`.
+- Optional: `kiro-cli` (the Kiro CLI), logged in, for the Kiro card. The widget also looks for it in
+  `~/.local/bin`. Without it, the Kiro card does not appear.
 - `python3-pyqt6`, only for the tests of the widget code and the screen test.
 
-Tested on Fedora 45, Plasma 6.8.3, KDE Frameworks 6.32, Qt 6.11, ccswap 1.0.1.
+Tested on Fedora 45, Plasma 6.8.3, KDE Frameworks 6.32, Qt 6.11, ccswap 1.0.1, kiro-cli 3.5.0.
 
 ## Install, update, remove
 
@@ -67,6 +70,10 @@ widget. Remove the old one, install this one and add it to the desktop again.
   it crosses; it suggests another account only when the #1 can be used.
 - A switch waits up to 90 seconds for ccswap (plus a read of the accounts before and after it); the widget shows
   **Activating…** meanwhile. If ccswap takes longer, the widget says so: refresh to check which account is active.
+- The **Kiro** card has one bar, the credits of the month, with the used credits, the limit and the renewal day
+  below it ("1,820 of 10,000 · renews Dec 1"); the subtitle shows the plan and the day of the last read. A plan
+  without a limit shows **—** and the credits used. Before the first good read, the card shows **Not read yet**.
+  When the last read failed, the card keeps the last good read, the subtitle turns yellow and the tooltip says why.
 
 ## Settings
 
@@ -84,6 +91,12 @@ Right-click the widget and open its settings:
   data. Without Codex sessions, the card does not appear. The format of these files is not a stable interface of
   Codex: a new Codex version may change it, and then the card does not appear (the Claude Code cards are not
   affected).
+- Kiro: `kiro-cli acp --agent-engine v3`, asked only for `initialize` and `_kiro/account/getUsage`. No prompt is
+  sent, so a read spends no credits. The widget reads the Kiro at most every 10 minutes and keeps the last result in
+  `~/.cache/ccdeck/kiro.json` (`$XDG_CACHE_HOME/ccdeck/`); an account switch uses only this cache. The ACP interface
+  of `kiro-cli` is not public and may change: then the card shows the problem or does not appear, and the Claude
+  Code cards are not affected. A read of the Kiro can delay a refresh by up to about 23 seconds in the worst case
+  (20 seconds for `kiro-cli`, 3 more to stop it); meanwhile a click to switch accounts is ignored.
 
 To see what the widget reads:
 
@@ -102,8 +115,10 @@ python3 tests/check-qml.py
 
 The first runs three groups of tests:
 
-- `test_data.py`: the data script against a fake ccswap, with a fixed clock (data contract, order of the suggestion,
-  invalid data, errors, Codex sessions), and the limits and bindings of `main.qml`;
+- `test_data.py`: the data script against a fake ccswap and a fake kiro-cli (`tests/fake_kiro.py`), with a fixed
+  clock (data contract, order of the suggestion, invalid data, errors, Codex sessions, the Kiro card, its cache and
+  its time limit), and the limits and bindings of `main.qml`; the real `kiro-cli` and the real cache are never
+  used;
 - `test_js.py`: the widget JavaScript (`logic.js` and `translations.js`) in the Qt engine of Plasma: the 80% alert,
   the suggestion, the texts of the cards in English and Portuguese, and the translations; skipped without
   `python3-pyqt6`;

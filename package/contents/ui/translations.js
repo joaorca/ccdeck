@@ -90,6 +90,20 @@ var CATALOG = {
         "Not suggested: no usage data or login expired": "Fora da sugestão: sem dados de uso ou login vencido",
         "ChatGPT · session of %1": "ChatGPT · sessão de %1",
 
+        // Kiro card
+        "Credits": "Créditos",
+        "%1 of %2 · renews %3": "%1 de %2 · renova em %3",
+        "%1 of %2": "%1 de %2",
+        "%1 credits used": "%1 créditos usados",
+        "read %1": "lido %1",
+        "Credits this month: %1 of %2": "Créditos do mês: %1 de %2",
+        "Read at %1": "Lido em %1",
+        "Renews %1": "Renova em %1",
+        "Not read yet": "Ainda não lido",
+        "Last read failed: %1": "A última leitura falhou: %1",
+        "kiro-cli took too long": "kiro-cli demorou demais",
+        "kiro-cli failed": "kiro-cli falhou",
+
         // accessibility
         "%1, active account": "%1, conta ativa",
         "Activate %1": "Ativar %1",

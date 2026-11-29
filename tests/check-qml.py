@@ -12,17 +12,19 @@
 # 2. Builds a test QML with a grid of AccountCard (the component of the widget, loaded as it is), with the limits of
 #    main.qml (its readonly properties), the data of tests/accounts.json and built cases (two badges, expired login,
 #    a login at exactly 7 days without a badge, #1 with login, over the pace at 50% and at 85%, an account out of the
-#    suggestion (free null, no 7-day usage), and a long name whose name and badges must shrink to fit); --demo draws
-#    only the accounts of the file (image for the README).
-# 3. For each grid width, measures the name row of each card, checks the texts shown on the marked cards (CHECKS and
-#    ABSENT) and that no card shows "null", "undefined" or "NaN", and saves a PNG (cards-...png).
+#    suggestion (free null, no 7-day usage), a long name whose name and badges must shrink to fit, and the Kiro card
+#    with a problem and an old read, never read, without a limit and with a long plan name); --demo draws only the
+#    accounts of the file (image for the README).
+# 3. For each grid width, measures the name row of each card, checks the texts shown on the marked cards (CHECKS,
+#    CONTAINS and ABSENT), that no card shows "null", "undefined" or "NaN" and that the Kiro and Codex cards have
+#    different icons, and saves a PNG (cards-...png).
 # 4. For each width, draws the Header with the accounts of the file (active account, updated 30 s ago), checks that it
 #    shows no bad text and saves a PNG (header-...png). With --demo, also draws the widget as on the desktop, the
 #    Header above the cards (shot-...png, the image of the README).
 # The icons come from the Breeze Dark theme in /usr/share/icons (the cards are dark), when it is installed.
 # Default widths: 596 (default size of 620), 588 (cards of 290 px) and 216 (one narrow column: the minimum width of
 # 240). Exits with 1 if some QML does not compile, the test QML does not load, a card goes past the edge, a text check
-# fails or Qt logs a runtime error (TypeError, ReferenceError, "Unable to assign").
+# or the icon check fails or Qt logs a runtime error (TypeError, ReferenceError, "Unable to assign").
 # Only the cards and the header run here; the rest of main.qml (DataSource, timers, notification) and the settings
 # page are only compiled, so a runtime error there does not fail the check.
 import argparse
@@ -60,15 +62,35 @@ GENERATED = datetime(2026, 11, 28, 20, 26, 13, tzinfo=timezone.utc)
 # runtime errors of the QML (a broken binding) that fail the check
 RUNTIME_ERRORS = ("TypeError", "ReferenceError", "Unable to assign")
 runtime_errors = []
-# texts that a marked card (key "check" in its data) must show, in each language
+# texts that a marked card (key "check" in its data) must show, in each language (one text or a list, each the whole
+# text of an item)
 CHECKS = {
     "login-expired": {"en": "login expired", "pt_BR": "login vencido"},
     "login-1d": {"en": "login 1d", "pt_BR": "login 1d"},
     "free-null": {"en": "—", "pt_BR": "—"},
+    # Kiro: one credits bar, its percentage
+    "kiro": {"en": ["18%", "Credits"], "pt_BR": ["18%", "Créditos"]},
+    "kiro-problem": {"en": "18%", "pt_BR": "18%"},
+    "kiro-never": {"en": "—", "pt_BR": "—"},
+    "kiro-no-limit": {"en": "—", "pt_BR": "—"},
 }
-# start of a text that a marked card must not show, in each language (the login badge only under 7 days)
+# parts of texts that a marked card must show (each inside the text of some item), in each language
+CONTAINS = {
+    # below the bar "1,820 of 10,000 · renews Dec 1"; the plan in the subtitle
+    "kiro": {"en": ["of 10,000", "KIRO POWER"], "pt_BR": ["de 10.000", "KIRO POWER"]},
+    "kiro-problem": {"en": ["of 10,000", "KIRO POWER"], "pt_BR": ["de 10.000", "KIRO POWER"]},
+    "kiro-never": {"en": ["Not read yet"], "pt_BR": ["Ainda não lido"]},
+    "kiro-no-limit": {"en": ["1,820 credits used"], "pt_BR": ["1.820 créditos usados"]},
+    "kiro-long": {"en": ["KIRO EXAMPLE PLAN"], "pt_BR": ["KIRO EXAMPLE PLAN"]},
+}
+# start of a text that a marked card must not show, in each language (one or a list): the login badge only under 7
+# days; the Kiro card has no 5-hour or 7-day bar and is not ChatGPT
+KIRO_ABSENT = {"en": ["5 hours", "7 days", "ChatGPT"], "pt_BR": ["5 horas", "7 dias", "ChatGPT"]}
 ABSENT = {
     "login-7d": {"en": "login ", "pt_BR": "login "},
+    "kiro": KIRO_ABSENT,
+    "kiro-never": KIRO_ABSENT,
+    "kiro-no-limit": KIRO_ABSENT,
 }
 # texts that no card may show (a null or a broken number in a binding)
 BAD_TEXTS = ("null", "undefined", "NaN")
@@ -136,6 +158,15 @@ def accounts(demo):
     long = {"name": "shared-account1", "email": "shared-account1@example.com"}
     add("shared", **long, login=expires(-0.5))
     add("shared", **long, login=expires(-0.5), rank=1)
+    # Kiro: as in the file; the last read failed (the read is 3 days old); never read (only the problem); no limit;
+    # a long plan name in the subtitle
+    add("Kiro", check="kiro")
+    add("Kiro", check="kiro-problem", readAt=(GENERATED - timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        problem={"code": "kiro_failed", "detail": "token expired"})
+    add("Kiro", check="kiro-never", plan=None, readAt=None, credits=None, problem={"code": "kiro_timeout", "detail": ""})
+    add("Kiro", check="kiro-no-limit",
+        credits={"used": 1819.81, "limit": None, "pct": None, "resetsOn": "2026-12-01"})
+    add("Kiro", check="kiro-long", plan="KIRO EXAMPLE PLAN WITH A LONG NAME")
     return data + extra
 
 
@@ -227,16 +258,34 @@ def texts(item):
     return found
 
 
+def listed(table, md, lang):
+    """The texts of table for the check of the card in lang, always as a list."""
+    value = table.get(md.get("check"), {}).get(lang)
+    return [] if value is None else [value] if isinstance(value, str) else list(value)
+
+
 def check_texts(md, shown, lang):
     """Problems with the texts of one card: a marked card without its text, or a bad text."""
     problems = [f"shows {t!r}" for t in shown if any(bad in t for bad in BAD_TEXTS)]
-    expected = CHECKS.get(md.get("check"), {}).get(lang)
-    if expected is not None and expected not in shown:
-        problems.append(f"does not show {expected!r}")
-    absent = ABSENT.get(md.get("check"), {}).get(lang)
-    if absent is not None:
+    problems += [f"does not show {e!r}" for e in listed(CHECKS, md, lang) if e not in shown]
+    problems += [f"does not show a text with {e!r}" for e in listed(CONTAINS, md, lang)
+                 if not any(e in t for t in shown)]
+    for absent in listed(ABSENT, md, lang):
         problems += [f"shows {t!r}" for t in shown if t.startswith(absent)]
     return problems
+
+
+def icon_sources(item):
+    """Sources of the visible theme icons (Kirigami.Icon) inside item."""
+    found = []
+    for child in item.childItems():
+        if not child.isVisible():
+            continue
+        if child.property("isMask") is not None and child.property("source") is not None:
+            source = child.property("source")
+            found.append(source.toString() if hasattr(source, "toString") else str(source))
+        found += icon_sources(child)
+    return found
 
 
 def render(app, qml_path, png_path, lang="en"):
@@ -254,6 +303,7 @@ def render(app, qml_path, png_path, lang="en"):
 
     def measure():
         try:
+            icons = {}  # icon sources of each kind of card
             grid = view.rootObject().findChild(QQuickItem, "grid")
             for card in grid.childItems():
                 md = card.property("modelData")
@@ -266,11 +316,17 @@ def render(app, qml_path, png_path, lang="en"):
                 right = max(c.mapToItem(card, QPointF(c.width(), 0)).x() for c in visible)
                 over = right > card.width() - 9 + 0.5
                 problems = check_texts(md, texts(card), lang)
+                icons.setdefault(md.get("kind"), set()).update(icon_sources(card))
                 result["overflow"] += over or bool(problems)
                 parts = " ".join(f"{(c.property('text') or c.property('label'))!r}:{c.width():.0f}" for c in visible)
                 print(f"  {md.get('name'):16} card {card.width():.0f} {'PAST THE EDGE' if over else 'ok':14} {parts}")
                 for problem in problems:
                     print(f"  {md.get('name'):16} TEXT CHECK: {problem}")
+            # the icon comes from the kind of the card: Kiro is not drawn as Codex
+            print(f"  icons: {', '.join(f'{kind}={sorted(found)}' for kind, found in sorted(icons.items()))}")
+            if icons.get("kiro") and icons.get("codex") and icons["kiro"] & icons["codex"]:
+                print(f"  Kiro                 ICON CHECK: same icon as Codex {sorted(icons['kiro'] & icons['codex'])}")
+                result["overflow"] += 1
             view.grabWindow().save(str(png_path))
         finally:
             app.quit()
@@ -418,7 +474,7 @@ def main():
             header_bad += count or 0
     print(f"images in {out}")
     drawn = ("test QML did not load" if broken else
-             f"{total} card(s) past the edge or failing a text check, {header_bad} bad text(s) in the header")
+             f"{total} card(s) past the edge or failing a text or icon check, {header_bad} bad text(s) in the header")
     print(f"result: {'compiles' if ok else 'does NOT compile'}, {drawn}, {len(runtime_errors)} runtime error(s)")
     sys.exit(0 if ok and not broken and total == 0 and header_bad == 0 and not runtime_errors else 1)
 

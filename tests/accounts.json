@@ -208,6 +208,21 @@
     "expected": null,
     "overPace": false
    }
+  },
+  {
+   "kind": "kiro",
+   "name": "Kiro",
+   "static": true,
+   "active": false,
+   "plan": "KIRO POWER",
+   "readAt": "2026-11-28T20:20:00Z",
+   "credits": {
+    "used": 1819.81,
+    "limit": 10000,
+    "pct": 18,
+    "resetsOn": "2026-12-01"
+   },
+   "problem": null
   }
  ]
 }
