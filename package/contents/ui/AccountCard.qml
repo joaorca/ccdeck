@@ -27,6 +27,8 @@ Rectangle {
     required property int midPct
     required property int loginWarnDays
     required property int loginAlertDays
+    // the tooltip of the card on hover (off in the popup of the panel)
+    property bool showTip: true
     // click on a card that is not active and not static (Codex, Kiro)
     signal activate(var account)
 
@@ -374,7 +376,7 @@ Rectangle {
             }
         }
     }
-    Controls.ToolTip.visible: hover.hovered
+    Controls.ToolTip.visible: card.showTip && hover.hovered
     Controls.ToolTip.text: card.cardTip(card.modelData)
     HoverHandler {
         id: hover

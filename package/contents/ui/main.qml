@@ -24,6 +24,9 @@ PlasmoidItem {
     readonly property int fullHeight: 520
     readonly property int minWidth: 240
     readonly property int minHeight: 400
+    // width of the popup in a panel: two columns of cards (2 x 290 + 8) plus the margins (2 x 12) and room for the
+    // scroll bar, which appears with many accounts and would otherwise leave room for one column only
+    readonly property int popupWidth: 640
     // in a panel (horizontal or vertical): the compact form, and a click opens the cards in a popup; elsewhere (the
     // desktop, a window) the cards, as before
     readonly property bool inPanel: Plasmoid.formFactor === PlasmaCore.Types.Horizontal
@@ -59,10 +62,11 @@ PlasmoidItem {
     readonly property var activeAccount: accounts.find(a => a.active) || null
     // account to suggest: the #1, only when it can be used and is not the active one
     readonly property var suggested: Logic.suggestion(accounts, highPct)
-    // tooltip of the compact form: the name of the active account, its two windows, the suggestion and the error
+    // text of the compact form for screen readers: the name of the active account, its two windows, the suggestion and
+    // the error; no tooltip on hover (empty texts: Plasma shows none)
     readonly property var compactTip: Logic.compactTip(activeAccount, suggested, errorMessage, lang)
-    toolTipMainText: compactTip.main
-    toolTipSubText: compactTip.sub
+    toolTipMainText: ""
+    toolTipSubText: ""
     property string switching: ""
     // account activated by the last click, until the next read
     property string switched: ""
@@ -220,9 +224,11 @@ PlasmoidItem {
     }
 
     fullRepresentation: Rectangle {
-        implicitWidth: root.fullWidth
+        implicitWidth: root.inPanel ? root.popupWidth : root.fullWidth
         implicitHeight: root.fullHeight
-        Layout.minimumWidth: root.minWidth
+        // in a panel, also the minimum: Plasma keeps the size of the popup from its first opening (popupWidth in the
+        // applet config) and would keep a narrower one
+        Layout.minimumWidth: root.inPanel ? root.popupWidth : root.minWidth
         Layout.minimumHeight: root.minHeight
         color: "#ed20262b"
         radius: 18
@@ -278,6 +284,7 @@ PlasmoidItem {
                     midPct: root.midPct
                     loginWarnDays: root.loginWarnDays
                     loginAlertDays: root.loginAlertDays
+                    showTips: !root.inPanel
                     onActivate: account => root.switchAccount(account)
                 }
             }

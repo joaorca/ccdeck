@@ -88,8 +88,8 @@ widget. Remove the old one, install this one and add it to the desktop again.
 
 - On a horizontal or vertical panel, ccdeck shows **5H** and **7D** of the active account, each with a thin bar, in
   the same colors as the cards. **—** means no data (or no active account).
-- Hover to see the account name, both windows and the suggested account (and the error, if the last read failed).
-- Click to open the cards in a popup; click again, or outside it, to close it.
+- Click to open the cards in a popup, in two columns; click again, or outside it, to close it. The popup shows the
+  active account, the suggestion and any error; the cards there have no tooltip (on the desktop they keep it).
 - Each copy of the widget has its own settings and its own 80% notification. If you keep one on the desktop and one
   in a panel, set the shared accounts in both, and expect the notification twice.
 

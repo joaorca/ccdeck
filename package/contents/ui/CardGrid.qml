@@ -22,6 +22,8 @@ GridLayout {
     required property int midPct
     required property int loginWarnDays
     required property int loginAlertDays
+    // the tooltips of the cards (off in the popup of the panel)
+    property bool showTips: true
     // a card asked to activate the account
     signal activate(var account)
 
@@ -47,6 +49,7 @@ GridLayout {
             midPct: grid.midPct
             loginWarnDays: grid.loginWarnDays
             loginAlertDays: grid.loginAlertDays
+            showTip: grid.showTips
             Layout.preferredWidth: grid.cellWidth
             Layout.maximumWidth: grid.cellWidth
             onActivate: account => grid.activate(account)
