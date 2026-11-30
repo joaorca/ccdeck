@@ -5,6 +5,15 @@ All notable changes to ccdeck are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-11-29
+
+### Added
+
+- Compact form in a panel. On a horizontal or vertical panel, the widget shows only the 5-hour and 7-day usage of
+  the active account, each with a thin bar below it, in the colors of the cards. Hovering shows the account name,
+  both windows and the suggested account; clicking opens the cards in a popup, where a click on a card switches the
+  account as before. On the desktop, the widget is unchanged.
+
 ## [2.2.0] - 2026-11-28
 
 ### Changed

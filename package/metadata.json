@@ -7,7 +7,7 @@
         "Description[pt_BR]": "Uso das contas do Claude Code (pelo ccswap), do Codex e os créditos do Kiro, atualizado a cada 60 segundos",
         "Icon": "utilities-system-monitor",
         "Category": "System Information",
-        "Version": "2.2.0",
+        "Version": "2.3.0",
         "License": "MIT",
         "Website": "https://github.com/joaorca/ccdeck",
         "Authors": [

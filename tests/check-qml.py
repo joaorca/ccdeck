@@ -8,8 +8,8 @@
 # usage:       python3 tests/check-qml.py [--lang en|pt_BR] [--demo] [--out FOLDER] [WIDTH ...]
 #
 # No install and no Plasma: uses the system PyQt6 (python3-pyqt6) in offscreen mode.
-# 1. Compiles main.qml, AccountCard.qml, CardGrid.qml, Header.qml, config.qml and configGeneral.qml, with the Plasma
-#    modules.
+# 1. Compiles main.qml, AccountCard.qml, CardGrid.qml, Header.qml, config.qml, configGeneral.qml and CompactView.qml,
+#    with the Plasma modules.
 # 2. Builds a test QML with the CardGrid of the widget (loaded as it is, the same grid main.qml uses), with the limits
 #    of main.qml (its readonly properties), the data of tests/accounts.json and built cases (two badges, expired login,
 #    a login at exactly 7 days without a badge, #1 with login, over the pace at 50% and at 85%, an account out of the
@@ -46,6 +46,20 @@
 #    cases also run at 300 and 400 px (HEADER_WIDTHS). With --demo, also draws the widget as on the desktop, the
 #    Header above the cards (shot-...png, the image of the README), checks the Header the same way and measures its
 #    grid as in 3, as wide as the column.
+# 5. Draws the compact form (CompactView.qml, the representation of the widget in a panel) in horizontal panels of 32,
+#    44 and 64 px of height and in vertical panels of 36, 48 and 64 px of width, each CompactView inside a RowLayout
+#    (horizontal) or a ColumnLayout (vertical), as the panel lays out its applets, with items =
+#    Logic.compactItems(account, highPct, midPct, lang) for the cases of compact_cases() (the active account of the
+#    file at 9/46; 82/51, 51/88 and 85/90 for the color at 80 in one window, in the other and in both; 0/0; 59/60,
+#    79/80 and 100/100; a null pct; no 7-day window; a 26-letter name; no account; Codex). For each case: the visible
+#    texts are only "5H", "7D" and the two numbers (no account name, no null/undefined/NaN), not truncated; each
+#    number and its bar fill have the color of the rule (pct_color(), the colors of the cards); the fill is as wide as
+#    the pct of its track, from its left; the bar is under the number (and, vertical, the label above the number);
+#    nothing goes past the component; Layout.minimum = preferred = maximum Width (horizontal) or Height (vertical) is
+#    the size of the content (up to 4 px of margin on each side) and the size the component gets, and it fills the
+#    thickness of the panel. Saves compact-<lang>-h<height>.png and compact-<lang>-v<width>.png. With --demo, only the
+#    active account of tests/accounts.json in a horizontal panel of 44: panel-<lang>.png (docs/panel.png, the image of
+#    the README).
 # The icons come from the Breeze Dark theme in /usr/share/icons (the cards are dark), when it is installed.
 # Default widths: 596 (default size of 620), 588 (cards of 290 px) and 216 (one narrow column: the minimum width of
 # 240). Exits with 1 if some QML does not compile, the test QML does not load, a card goes past the edge, a text check
@@ -84,6 +98,20 @@
 #   height 84, or more in "below"; the cards of the same grid row have the same height (the tallest of the row), with
 #     their content from the top.
 #   The color of a percentage is Logic.pctColor (0% gray #aeb6be).
+# CompactView.qml (package/contents/ui/, only QtQuick, QtQuick.Layouts and Kirigami: no Plasmoid; main.qml wraps it
+#   in the MouseArea of its compactRepresentation and passes the Layout.* on):
+#   properties: items (var, Logic.compactItems(activeAccount, highPct, midPct, lang): two {key, label, text, pct,
+#     color}), vertical (bool, Plasmoid.formFactor === PlasmaCore.Types.Vertical), labelColor (color, default
+#     Kirigami.Theme.textColor), trackColor (color, default "#3a4148").
+#   two blocks (objectName "compactBlock"), 5 hours then 7 days, side by side (horizontal) or one under the other
+#     (vertical); in each: the label (Text, objectName "compactLabel", 10 px, labelColor at opacity 0.7), the number
+#     (Text, objectName "compactValue", 13 px bold, in the color of the item), the bar (Rectangle, objectName
+#     "compactTrack", 34x4, radius 2, trackColor) under the number and its fill (Rectangle, objectName "compactFill",
+#     from the left of the track, width track.width * pct / 100, 0 without pct, in the color of the item). In a
+#     vertical panel the label is above the number and both texts use fontSizeMode Text.HorizontalFit with
+#     minimumPixelSize 8; the track may be narrower than 34 to fit.
+#   size: horizontal: Layout.minimumWidth = preferredWidth = maximumWidth = the width of the content (up to 4 px of
+#     margin on each side), Layout.fillHeight true; vertical: the same with the heights, Layout.fillWidth true.
 # Header.qml: the title (Text, objectName "title") is whole or hidden, never elided; the badge of the active account
 #   (Text, objectName "activeName": "✦ <name>", or "⚠ <name>" for a shared account, with Logic.unbreakable) always
 #   shows the whole name, wrapping only when it is wider than all the room of the badge; when the row does not fit,
@@ -105,7 +133,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["QT_FORCE_STDERR_LOGGING"] = "1"
 from PyQt6.QtCore import QPointF, QTimer, QUrl, qInstallMessageHandler  # noqa: E402
 from PyQt6.QtGui import QColor, QGuiApplication, QIcon  # noqa: E402
-from PyQt6.QtQml import QQmlComponent, QQmlEngine, QQmlProperty  # noqa: E402
+from PyQt6.QtQml import QQmlComponent, QQmlEngine, QQmlExpression, QQmlProperty  # noqa: E402
 from PyQt6.QtQuick import QQuickItem, QQuickView  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -113,7 +141,7 @@ ROOT = HERE.parent
 CONTENTS = ROOT / "package/contents"
 MAIN = CONTENTS / "ui/main.qml"
 COMPILED = [MAIN, CONTENTS / "ui/AccountCard.qml", CONTENTS / "ui/CardGrid.qml", CONTENTS / "ui/Header.qml",
-            CONTENTS / "config/config.qml", CONTENTS / "ui/configGeneral.qml"]
+            CONTENTS / "config/config.qml", CONTENTS / "ui/configGeneral.qml", CONTENTS / "ui/CompactView.qml"]
 # the folder of the widget QML (CardGrid, AccountCard, Header) and logic.js, imported by the test QML
 UI = QUrl.fromLocalFile(str(CONTENTS / "ui")).toString()
 LOGIC = QUrl.fromLocalFile(str(CONTENTS / "ui/logic.js")).toString()
@@ -185,6 +213,8 @@ CARD_MIN_WIDTH = 290
 GAP = 8
 # the gray of "—" and of 0%; the border of the suggested #1
 GRAY = "#aeb6be"
+# the other colors of a percentage (Logic.pctColor): under midPct, under highPct, at highPct or more
+GREEN, YELLOW, RED = "#5ee0a0", "#ffce68", "#ff747b"
 FIRST_BORDER = "#4fb3c8"
 # the 18-letter name of the long cases (card without a badge; the active account in the header)
 LONG_NAME = "design-team-backup"
@@ -200,6 +230,25 @@ HEADER_WIDTHS = (300, 400)
 # the header around the badge of the active account when the title and the status give way: the dot, the button, the
 # spacing between them and the padding of the badge
 HEADER_AROUND_BADGE = 9 + 24 + 3 * 8 + 16
+# the compact form in a panel (CompactView.qml): the thickness of a horizontal panel (its height) and of a vertical
+# one (its width); the color of the panel strip and the space around each applet in the test QML (drawing only)
+PANEL_HEIGHTS = (32, 44, 64)
+PANEL_WIDTHS = (36, 48, 64)
+PANEL_COLOR = "#2a2e32"
+# text color of a Breeze Dark panel: outside Plasma, Kirigami.Theme.textColor is dark
+PANEL_TEXT = "#fcfcfc"
+PANEL_PAD = 6
+# labels of the two blocks, written again here (the same in pt_BR)
+COMPACT_LABELS = {"en": ("5H", "7D"), "pt_BR": ("5H", "7D")}
+# the bar under each number (width, height in a horizontal panel) and its track; the label of 10 px, the number of
+# 13 px bold; in a vertical panel the texts shrink to fit the width (Text.HorizontalFit) down to 8 px
+TRACK = (34, 4)
+TRACK_COLOR = "#3a4148"
+LABEL_FONT = 10
+VALUE_FONT = (13, 700)
+COMPACT_MIN_FONT = 8
+# room the CompactView may leave around its content, on each side along the panel
+COMPACT_MARGIN = 4
 # texts of the badges, written again here so that the check does not trust the widget
 WORDS = {
     "en": {"shared": "shared", "login expired": "login expired", "login": "login", "expired": "expired",
@@ -967,6 +1016,303 @@ def header_runs(app, out, suffix, width, lang, demo):
     return bad
 
 
+def pct_color(pct):
+    """The rule of Logic.pctColor, written again with the limits of main.qml: gray without data or at 0, green under
+    midPct, yellow under highPct, red at highPct or more."""
+    lim = limits()
+    if pct is None or pct == 0:
+        return GRAY
+    return RED if pct >= lim["highPct"] else YELLOW if pct >= lim["midPct"] else GREEN
+
+
+def compact_expected(account, lang):
+    """The two blocks of the compact form for the account (the rule of Logic.compactItems, written again), as
+    [(label, text, pct, color)] in the order 5 hours, 7 days: a null account, a static one or a missing window has
+    no pct ("—", gray)."""
+    found = []
+    for key, label in zip(("fiveHour", "sevenDay"), COMPACT_LABELS[lang]):
+        window = account.get(key) if account and not account.get("static") else None
+        pct = window.get("pct") if isinstance(window, dict) else None
+        if isinstance(pct, bool) or not isinstance(pct, (int, float)):
+            pct = None
+        found.append((label, "—" if pct is None else f"{pct}%", pct, pct_color(pct)))
+    return found
+
+
+def compact_cases(demo):
+    """Cases of the compact form, as [(name, account or None)]: the active account of the file (9% and 46%) and,
+    without demo, the same account with other numbers (the colors at 80 in one window, in the other, in both; 0; the
+    limits 59/60, 79/80 and 100; a null pct; a missing window; a long name), no account and Codex (static)."""
+    data = json.loads(DATA.read_text(encoding="utf-8"))["accounts"]
+    active = next(a for a in data if a.get("active"))
+    if demo:
+        return [("demo", active)]
+    byname = {a["name"]: a for a in data}
+
+    def pcts(p5, p7, **kw):
+        a = copy.deepcopy(active)
+        a["fiveHour"] = dict(a["fiveHour"], pct=p5)
+        a["sevenDay"] = dict(a["sevenDay"], pct=p7)
+        a.update(kw)
+        return a
+
+    no_week = copy.deepcopy(active)
+    del no_week["sevenDay"]
+    return [("9-46", copy.deepcopy(active)), ("82-51", pcts(82, 51)), ("51-88", pcts(51, 88)),
+            ("85-90", pcts(85, 90)), ("0-0", pcts(0, 0)), ("59-60", pcts(59, 60)), ("79-80", pcts(79, 80)),
+            ("100-100", pcts(100, 100)), ("null-46", pcts(None, 46)), ("no-7d", no_week),
+            ("long-name", pcts(9, 46, name=VERY_LONG_NAME, email=f"{VERY_LONG_NAME}@example.com")),
+            ("none", None), ("codex", copy.deepcopy(byname["Codex"]))]
+
+
+def compact_qml(vertical, thickness, lang, cases, demo):
+    """Test QML of the compact form: one panel strip per case (a horizontal panel of that height, the strips one under
+    the other, or a vertical panel of that width, the strips side by side), each with a CompactView inside a RowLayout
+    (horizontal) or a ColumnLayout (vertical), as the panel lays out its applets: the CompactView sets its own
+    Layout.* (the check reads them back)."""
+    lim = limits()
+    layout = "ColumnLayout" if vertical else "RowLayout"
+    strips = []
+    for i, (name, account) in enumerate(cases):
+        if vertical:
+            size = (f"width: {thickness}\n            height: layout{i}.implicitHeight + {2 * PANEL_PAD}")
+            place = f"y: {PANEL_PAD}\n                width: parent.width"
+        else:
+            size = (f"height: {thickness}\n            width: layout{i}.implicitWidth + {2 * PANEL_PAD}")
+            place = f"x: {PANEL_PAD}\n                height: parent.height"
+        strips.append(f"""
+        Rectangle {{
+            objectName: "panel"
+            color: "{PANEL_COLOR}"
+            {size}
+            {layout} {{
+                id: layout{i}
+                {place}
+                spacing: 0
+                CompactView {{
+                    objectName: "compact"
+                    property string caseName: {json.dumps(name)}
+                    property var account: ({json.dumps(account, ensure_ascii=False)})
+                    readonly property string layoutSizes: JSON.stringify([Layout.minimumWidth, Layout.preferredWidth,
+                        Layout.maximumWidth, Layout.minimumHeight, Layout.preferredHeight, Layout.maximumHeight,
+                        Layout.fillWidth, Layout.fillHeight])
+                    vertical: {json.dumps(vertical)}
+                    labelColor: "{PANEL_TEXT}"
+                    items: Logic.compactItems(account, {lim["highPct"]}, {lim["midPct"]}, {json.dumps(lang)})
+                }}
+            }}
+        }}""")
+    margin = 0 if demo else 8
+    return f"""
+import QtQuick
+import QtQuick.Layouts
+import "{UI}"
+import "{LOGIC}" as Logic
+Rectangle {{
+    id: root
+    color: "#1b1e20"
+    width: strips.implicitWidth + {2 * margin}
+    height: strips.implicitHeight + {2 * margin}
+    {"Row" if vertical else "Column"} {{
+        id: strips
+        x: {margin}
+        y: {margin}
+        spacing: 8
+{"".join(strips)}
+    }}
+}}
+"""
+
+
+def rect_in(item, ancestor):
+    """(left, top, right, bottom) of item in the coordinates of ancestor."""
+    top_left = item.mapToItem(ancestor, QPointF(0, 0))
+    bottom_right = item.mapToItem(ancestor, QPointF(item.width(), item.height()))
+    return top_left.x(), top_left.y(), bottom_right.x(), bottom_right.y()
+
+
+def read(item, name):
+    """A property of an item by its QML name (also grouped, as font.pixelSize; an enum as fontSizeMode comes as its
+    number), read by a QML expression in the context of the item."""
+    value, undefined = QQmlExpression(QQmlEngine.contextForObject(item), item, f"Number({name})").evaluate()
+    return None if undefined else value
+
+
+def compact_problems(compact, account, lang, vertical, thickness):
+    """Problems of one CompactView: its texts and colors against the rule, its bars, its size in the panel and nothing
+    past its edges."""
+    problems = []
+    expected = compact_expected(account, lang)
+    blocks = visible_named(compact, "compactBlock")
+    if len(blocks) != 2:
+        return [f"{len(blocks)} visible blocks (objectName \"compactBlock\"), expected 2"]
+    # the 5-hour block first: on the left (horizontal) or above (vertical)
+    first, second = rect_in(blocks[0], compact), rect_in(blocks[1], compact)
+    if vertical and second[1] < first[3] - 0.5:
+        problems.append(f"the 7-day block starts at y {second[1]:.1f}, above the end of the 5-hour one {first[3]:.1f}")
+    if not vertical and second[0] < first[2] - 0.5:
+        problems.append(f"the 7-day block starts at x {second[0]:.1f}, before the end of the 5-hour one {first[2]:.1f}")
+    for block, (label, text, pct, color) in zip(blocks, expected):
+        where = f"block {label!r}"
+        parts = {name: visible_named(block, name) for name in ("compactLabel", "compactValue", "compactTrack")}
+        fills = named(block, "compactFill")
+        wrong = [f"{len(found)} {name}" for name, found in parts.items() if len(found) != 1]
+        if len(fills) != 1:
+            wrong.append(f"{len(fills)} compactFill")
+        if wrong:
+            problems.append(f"{where}: {', '.join(wrong)}, expected one of each")
+            continue
+        label_item, value, track, fill = parts["compactLabel"][0], parts["compactValue"][0], parts["compactTrack"][0], fills[0]
+        if label_item.property("text") != label:
+            problems.append(f"{where}: the label shows {label_item.property('text')!r}, expected {label!r}")
+        if value.property("text") != text:
+            problems.append(f"{where}: the number shows {value.property('text')!r}, expected {text!r}")
+        if value.property("color").name() != color:
+            problems.append(f"{where}: the number {text!r} is {value.property('color').name()}, expected {color}")
+        if track.property("color").name() != TRACK_COLOR:
+            problems.append(f"{where}: the track is {track.property('color').name()}, expected {TRACK_COLOR}")
+        if not vertical and (abs(track.width() - TRACK[0]) > 0.5 or abs(track.height() - TRACK[1]) > 0.5):
+            problems.append(f"{where}: the track is {track.width():.1f}x{track.height():.1f}, expected"
+                            f" {TRACK[0]}x{TRACK[1]}")
+        if vertical and (abs(track.height() - TRACK[1]) > 0.5 or track.width() > thickness + 0.5):
+            problems.append(f"{where}: the track is {track.width():.1f}x{track.height():.1f}, expected a height of"
+                            f" {TRACK[1]} and at most {thickness} wide")
+        # the fill: from the left of the track, as wide as the pct of it, in the color of the number
+        want = track.width() * min(max(pct or 0, 0), 100) / 100
+        shown = fill.width() if fill.isVisible() else 0.0
+        if abs(shown - want) > 0.5:
+            problems.append(f"{where}: the fill is {shown:.1f} wide, expected {want:.1f} ({pct}% of {track.width():.1f})")
+        if want > 0:
+            if fill.property("color").name() != color:
+                problems.append(f"{where}: the fill is {fill.property('color').name()}, expected {color}")
+            fill_rect, track_rect = rect_in(fill, compact), rect_in(track, compact)
+            if abs(fill_rect[0] - track_rect[0]) > 0.5 or abs(fill_rect[1] - track_rect[1]) > 0.5:
+                problems.append(f"{where}: the fill starts at {fill_rect[0]:.1f},{fill_rect[1]:.1f}, the track at"
+                                f" {track_rect[0]:.1f},{track_rect[1]:.1f}")
+        # the bar under the number; in a vertical panel, the label above the number too
+        label_rect, value_rect, track_rect = rect_in(label_item, compact), rect_in(value, compact), rect_in(track, compact)
+        if track_rect[1] < value_rect[3] - 0.5:
+            problems.append(f"{where}: the bar starts at y {track_rect[1]:.1f}, above the end of the number"
+                            f" {value_rect[3]:.1f}")
+        if vertical and value_rect[1] < label_rect[3] - 0.5:
+            problems.append(f"{where}: the number starts at y {value_rect[1]:.1f}, above the end of the label"
+                            f" {label_rect[3]:.1f}")
+        # fonts: label 10 px, number 13 px bold; in a vertical panel they shrink to fit the width, down to 8 px
+        if vertical:
+            for name, item in (("label", label_item), ("number", value)):
+                if read(item, "fontSizeMode") != 1 or read(item, "minimumPixelSize") != COMPACT_MIN_FONT:
+                    problems.append(f"{where}: the {name} has fontSizeMode {read(item, 'fontSizeMode')} and"
+                                    f" minimumPixelSize {read(item, 'minimumPixelSize')}, expected 1 (HorizontalFit)"
+                                    f" and {COMPACT_MIN_FONT}")
+        else:
+            if read(label_item, "font.pixelSize") != LABEL_FONT:
+                problems.append(f"{where}: the label is {read(label_item, 'font.pixelSize')} px, expected {LABEL_FONT}")
+            if (read(value, "font.pixelSize"), read(value, "font.weight")) != VALUE_FONT:
+                problems.append(f"{where}: the number is {read(value, 'font.pixelSize')} px weight"
+                                f" {read(value, 'font.weight')}, expected {VALUE_FONT}")
+    # only the two labels and the two numbers; no account name and no null
+    shown = [t for t, _ in visible_texts(compact)]
+    want = [part for label, text, _, _ in expected for part in (label, text)]
+    if sorted(shown) != sorted(want):
+        problems.append(f"shows {shown!r}, expected only {want!r}")
+    problems += [f"shows {t!r}" for t in shown if any(bad in t for bad in BAD_TEXTS)]
+    if account and account.get("name"):
+        problems += [f"shows the account name in {t!r}" for t in shown
+                     if account["name"] in t or shown_name(account["name"]) in t]
+    for item in text_items(compact):
+        if item.property("truncated"):
+            problems.append(f"the text {item.property('text')!r} is truncated")
+        if read(item, "contentWidth") > item.width() + 0.5:
+            problems.append(f"the text {item.property('text')!r} is {read(item, 'contentWidth'):.1f} wide, its item"
+                            f" {item.width():.1f}")
+    # nothing past the edges of the component
+    width, height = compact.width(), compact.height()
+    rects = [rect_in(item, compact) for item in visible_items(compact)]
+    for item, (left, top, right, bottom) in zip(visible_items(compact), rects):
+        if left < -0.5 or top < -0.5 or right > width + 0.5 or bottom > height + 0.5:
+            problems.append(f"{item.objectName() or type(item).__name__} spans {left:.1f},{top:.1f} to"
+                            f" {right:.1f},{bottom:.1f}, past the component of {width:.1f}x{height:.1f}")
+    # its size in the panel: as long as its content along the panel (minimum = preferred = maximum), the whole
+    # thickness of the panel across it
+    sizes = json.loads(compact.property("layoutSizes"))
+    along, across, index = ((height, width, 3) if vertical else (width, height, 0))
+    content = (max(r[3] for r in rects) - min(r[1] for r in rects) if vertical
+               else max(r[2] for r in rects) - min(r[0] for r in rects)) if rects else 0
+    name = "Height" if vertical else "Width"
+    minimum, preferred, maximum = sizes[index:index + 3]
+    if minimum is None or preferred is None or maximum is None or not (minimum == preferred == maximum):
+        problems.append(f"Layout.minimum{name} {minimum}, preferred{name} {preferred}, maximum{name} {maximum}:"
+                        f" expected the same value")
+    elif not content - 0.5 <= minimum <= content + 2 * COMPACT_MARGIN + 0.5:
+        problems.append(f"Layout.minimum{name} is {minimum}, the content {content:.1f} (at most"
+                        f" {COMPACT_MARGIN} px of margin on each side)")
+    if minimum is not None and abs(along - minimum) > 0.5:
+        problems.append(f"the component is {along:.1f} long in the panel, its Layout.minimum{name} {minimum}")
+    fill = sizes[6] if vertical else sizes[7]
+    if not fill or abs(across - thickness) > 0.5:
+        problems.append(f"the component is {across:.1f} across a panel of {thickness}"
+                        f" (Layout.fill{'Width' if vertical else 'Height'} {fill})")
+    return problems
+
+
+def render_compact(app, qml_path, png_path, lang, vertical, thickness, cases):
+    """Draws and checks the compact form in every case; returns how many cases fail a check, or None if the test QML
+    does not load."""
+    view = QQuickView()
+    view.setSource(QUrl.fromLocalFile(str(qml_path)))
+    for e in view.errors():
+        print("  ERROR", e.toString())
+    if view.errors():
+        return None
+    view.setResizeMode(QQuickView.ResizeMode.SizeViewToRootObject)
+    view.show()
+    result = {"bad": 0}
+    accounts_of = dict(cases)
+
+    def measure():
+        try:
+            compacts = named(view.rootObject(), "compact")
+            if len(compacts) != len(cases):
+                print(f"  COMPACT CHECK: {len(compacts)} CompactView drawn, expected {len(cases)}")
+                result["bad"] += 1
+            for compact in compacts:
+                case = compact.property("caseName")
+                problems = compact_problems(compact, accounts_of[case], lang, vertical, thickness)
+                shown = " ".join(t for t, _ in visible_texts(compact))
+                print(f"  {case:<10} {compact.width():5.1f}x{compact.height():<5.1f} {shown}")
+                for problem in problems:
+                    print(f"  {case:<10} COMPACT CHECK: {problem}")
+                result["bad"] += 1 if problems else 0
+            view.grabWindow().save(str(png_path))
+        finally:
+            app.quit()
+
+    QTimer.singleShot(500, measure)
+    app.exec()
+    return result["bad"]
+
+
+def compact_runs(app, out, lang, demo):
+    """The compact form in horizontal panels of PANEL_HEIGHTS and vertical panels of PANEL_WIDTHS, with every case
+    (compact-<lang>-h<height>.png, compact-<lang>-v<width>.png); with demo, only the active account of the file in a
+    horizontal panel of 44 (panel-<lang>.png, the image of the README: docs/panel.png). Returns how many cases fail a
+    check, or None if a test QML does not load."""
+    cases = compact_cases(demo)
+    runs = [(False, 44, f"panel-{lang}")] if demo else (
+        [(False, h, f"compact-{lang}-h{h}") for h in PANEL_HEIGHTS]
+        + [(True, w, f"compact-{lang}-v{w}") for w in PANEL_WIDTHS])
+    bad = 0
+    for vertical, thickness, name in runs:
+        qml_path = out / f"{name}.qml"
+        qml_path.write_text(compact_qml(vertical, thickness, lang, cases, demo), encoding="utf-8")
+        print(f"compact form, {'vertical' if vertical else 'horizontal'} panel of {thickness}:")
+        count = render_compact(app, qml_path, out / f"{name}.png", lang, vertical, thickness, cases)
+        if count is None:
+            return None
+        bad += count
+    return bad
+
+
 def main():
     parser = argparse.ArgumentParser(description="Compiles the QML of the widget and draws the cards off screen.")
     parser.add_argument("widths", nargs="*", type=int, default=[596, 588, 216], help="grid width in pixels")
@@ -1026,12 +1372,18 @@ def main():
         if missing:
             print(f"MODE CHECK: no card drawn in badgeMode {missing}")
             total += len(missing)
+    # the compact form in a panel
+    compact_bad = compact_runs(app, out, args.lang, args.demo)
     print(f"images in {out}")
     drawn = ("test QML did not load" if broken else
              f"{total} card(s) past the edge or failing a text or icon check,"
              f" {header_bad} bad text(s) or overflow(s) in the header")
-    print(f"result: {'compiles' if ok else 'does NOT compile'}, {drawn}, {len(runtime_errors)} runtime error(s)")
-    sys.exit(0 if ok and not broken and total == 0 and header_bad == 0 and not runtime_errors else 1)
+    compact = ("compact form: test QML did not load" if compact_bad is None else
+               f"compact form: {compact_bad} case(s) failing a check")
+    print(f"result: {'compiles' if ok else 'does NOT compile'}, {drawn}, {compact},"
+          f" {len(runtime_errors)} runtime error(s)")
+    sys.exit(0 if ok and not broken and total == 0 and header_bad == 0 and compact_bad == 0 and not runtime_errors
+             else 1)
 
 
 if __name__ == "__main__":

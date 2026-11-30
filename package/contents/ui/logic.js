@@ -127,6 +127,39 @@ function pctColor(pct, highPct, midPct) {
     return pct >= highPct ? "#ff747b" : pct >= midPct ? "#ffce68" : "#5ee0a0";
 }
 
+// the two blocks of the compact form in a panel (CompactView.qml): 5 hours and 7 days of the active account, as
+// [{key, label, text, pct, color}], always in this order. pct is the pct of the window when it is a number, else null
+// ("—", gray); a null account or a static one (Codex, Kiro) has no pct. The colors are the ones of the cards.
+function compactItems(account, highPct, midPct, lang) {
+    return [compactItem(account, "fiveHour", Tr.tr(lang, "5H"), highPct, midPct),
+        compactItem(account, "sevenDay", Tr.tr(lang, "7D"), highPct, midPct)];
+}
+
+// one block of compactItems
+function compactItem(account, key, label, highPct, midPct) {
+    var window = account && !account.static ? account[key] : null;
+    var pct = window && typeof window.pct === "number" && isFinite(window.pct) ? window.pct : null;
+    return { key: key, label: label, text: pct === null ? "—" : pct + "%", pct: pct,
+        color: pctColor(pct, highPct, midPct) };
+}
+
+// tooltip of the compact form, as {main, sub}: main is the name of the active account (the panel does not show it),
+// "ccdeck" without one; sub is the two windows, then the suggestion and the error, each on a new line
+function compactTip(account, suggested, errorMessage, lang) {
+    var sub;
+    if (account) {
+        sub = Tr.tr(lang, "5 hours: %1 · 7 days: %2",
+            [compactItem(account, "fiveHour", "").text, compactItem(account, "sevenDay", "").text]);
+    } else {
+        sub = Tr.tr(lang, "No active account");
+    }
+    if (suggested)
+        sub += "\n" + Tr.tr(lang, "Suggestion: switch to %1.", [suggested.name]);
+    if (errorMessage)
+        sub += "\n" + errorMessage;
+    return { main: account ? String(account.name) : "ccdeck", sub: sub };
+}
+
 // reset of a window for the tooltip: "Dec 2, 04:59 (in 3d 12h)", or only the time when it is today
 function resetText(info, lang, now) {
     if (closed(info, now))

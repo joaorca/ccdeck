@@ -24,11 +24,16 @@ PlasmoidItem {
     readonly property int fullHeight: 520
     readonly property int minWidth: 240
     readonly property int minHeight: 400
-    width: fullWidth
-    height: fullHeight
-    Layout.minimumWidth: minWidth
-    Layout.minimumHeight: minHeight
-    preferredRepresentation: fullRepresentation
+    // in a panel (horizontal or vertical): the compact form, and a click opens the cards in a popup; elsewhere (the
+    // desktop, a window) the cards, as before
+    readonly property bool inPanel: Plasmoid.formFactor === PlasmaCore.Types.Horizontal
+        || Plasmoid.formFactor === PlasmaCore.Types.Vertical
+    // the size of the cards only off a panel: in a panel the item is as long as the compact form
+    width: inPanel ? undefined : fullWidth
+    height: inPanel ? undefined : fullHeight
+    Layout.minimumWidth: inPanel ? 0 : minWidth
+    Layout.minimumHeight: inPanel ? 0 : minHeight
+    preferredRepresentation: inPanel ? compactRepresentation : fullRepresentation
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
 
     // limits of the colors, of the 80% alert and of the login badge (passed to AccountCard and logic.js);
@@ -54,6 +59,10 @@ PlasmoidItem {
     readonly property var activeAccount: accounts.find(a => a.active) || null
     // account to suggest: the #1, only when it can be used and is not the active one
     readonly property var suggested: Logic.suggestion(accounts, highPct)
+    // tooltip of the compact form: the name of the active account, its two windows, the suggestion and the error
+    readonly property var compactTip: Logic.compactTip(activeAccount, suggested, errorMessage, lang)
+    toolTipMainText: compactTip.main
+    toolTipSubText: compactTip.sub
     property string switching: ""
     // account activated by the last click, until the next read
     property string switched: ""
@@ -179,6 +188,35 @@ PlasmoidItem {
         repeat: true
         triggeredOnStart: true
         onTriggered: root.refresh()
+    }
+
+    // the compact form in a panel: a click opens or closes the popup with the cards; the state is kept on press, as in
+    // the DefaultCompactRepresentation of Plasma, so that the click that closes the popup does not open it again
+    compactRepresentation: MouseArea {
+        property bool wasExpanded: false
+        implicitWidth: compact.implicitWidth
+        implicitHeight: compact.implicitHeight
+        Layout.minimumWidth: compact.Layout.minimumWidth
+        Layout.preferredWidth: compact.Layout.preferredWidth
+        Layout.maximumWidth: compact.Layout.maximumWidth
+        Layout.minimumHeight: compact.Layout.minimumHeight
+        Layout.preferredHeight: compact.Layout.preferredHeight
+        Layout.maximumHeight: compact.Layout.maximumHeight
+        Layout.fillWidth: compact.Layout.fillWidth
+        Layout.fillHeight: compact.Layout.fillHeight
+        hoverEnabled: true
+        Accessible.role: Accessible.Button
+        Accessible.name: root.compactTip.main
+        Accessible.description: root.compactTip.sub
+        onPressed: wasExpanded = root.expanded
+        onClicked: root.expanded = !wasExpanded
+
+        CompactView {
+            id: compact
+            anchors.fill: parent
+            items: Logic.compactItems(root.activeAccount, root.highPct, root.midPct, root.lang)
+            vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
+        }
     }
 
     fullRepresentation: Rectangle {

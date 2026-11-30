@@ -117,6 +117,12 @@ var CATALOG = {
         "7 days at %1%": "7 dias em %1%",
         "Suggestion: switch to %1.": "Sugestão: trocar para %1.",
 
+        // compact form in a panel and its tooltip
+        "5H": "5H",
+        "7D": "7D",
+        "5 hours: %1 · 7 days: %2": "5 horas: %1 · 7 dias: %2",
+        "No active account": "Nenhuma conta ativa",
+
         // errors (ERRORS)
         "Invalid arguments for the data script": "Argumentos inválidos para o script de dados",
         "ccswap was not found": "O ccswap não foi encontrado",

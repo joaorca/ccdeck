@@ -48,6 +48,16 @@ Plasmoid, no Date.now(); the clock comes in "now" (milliseconds, like Date.now()
         null or undefined -> "#aeb6be"; 0 -> "#aeb6be" (the gray of "—": both mean "nothing"); under midPct ->
         "#5ee0a0"; under highPct -> "#ffce68"; else "#ff747b". The limits come from the caller (the readonly
         properties of main.qml: 80 and 60).
+    compactItems(account, highPct, midPct, lang) -> [{key, label, text, pct, color}, {...}]
+        the two blocks of the compact form in a panel (CompactView.qml), always two, in the order "fiveHour",
+        "sevenDay"; label "5H" / "7D" (Tr.tr, the same in pt_BR); pct = account[key].pct when it is a number, else
+        null; text = pct + "%" or "—"; color = pctColor(pct, highPct, midPct) (the colors of the cards). A null
+        account, a static account (Codex, Kiro) or a missing window give pct null, "—" and the gray; never throws.
+    compactTip(account, suggested, errorMessage, lang) -> {main, sub}
+        the tooltip of the compact form. main: account.name as it is (no non-breaking hyphens), "ccdeck" without an
+        account. sub: "5 hours: X · 7 days: Y" (X and Y as the text of compactItems: "9%" or "—"), "No active
+        account" without an account; then "\\n" + "Suggestion: switch to <suggested.name>." when suggested is not
+        null; then "\\n" + errorMessage when it is not empty.
     The numbers of the Kiro card are whole, in the format of the language ("1,820" / "1.820"); the days have no time
     ("Dec 1" / "01/12", the dateFormat without time). Codes of the problem: "kiro_timeout" ("kiro-cli took too long")
     and "kiro_failed" ("kiro-cli failed").
@@ -183,6 +193,16 @@ KIRO_TEXTS = {
     "kiro-cli took too long": "kiro-cli demorou demais",
     "kiro-cli failed": "kiro-cli falhou",
 }
+# the texts of the compact form (WC-17) and their pt_BR
+COMPACT_TEXTS = {
+    "5H": "5H",
+    "7D": "7D",
+    "5 hours: %1 · 7 days: %2": "5 horas: %1 · 7 dias: %2",
+    "No active account": "Nenhuma conta ativa",
+    "Suggestion: switch to %1.": "Sugestão: trocar para %1.",
+}
+# the colors of pctColor
+GRAY, GREEN, YELLOW, RED = "#aeb6be", "#5ee0a0", "#ffce68", "#ff747b"
 
 
 @unittest.skipUnless(QQmlEngine is not None, "PyQt6 (python3-pyqt6) is not installed")
@@ -607,6 +627,166 @@ class KiroTextTest(JsTestCase):
         self.assertEqual(self.text("kiroSubtitle", account, "pt_BR"), "Ainda não lido")
 
 
+def windows(p5, p7):
+    """The two windows of a Claude card with these pcts."""
+    return {"fiveHour": {"pct": p5, "resetsAt": "2026-11-28T15:30:00Z"},
+            "sevenDay": {"pct": p7, "resetsAt": "2026-12-02T08:00:00Z", "expected": 50, "overPace": False}}
+
+
+def item(key, pct, color):
+    """One block of compactItems, as the rule says."""
+    label = {"fiveHour": "5H", "sevenDay": "7D"}[key]
+    return {"key": key, "label": label, "text": "—" if pct is None else f"{pct}%", "pct": pct, "color": color}
+
+
+class CompactItemsTest(JsTestCase):
+    """The two blocks of the compact form in a panel: 5H and 7D of the active account, with the colors of the cards."""
+    path = LOGIC
+
+    def items(self, account, high=80, mid=60, lang="en"):
+        try:
+            return self.js.call("compactItems", account, high, mid, lang)
+        except AssertionError as error:
+            if "of undefined" in str(error) and "apply" in str(error):
+                self.fail("logic.js has no function compactItems(account, highPct, midPct, lang)")
+            raise
+
+    def check(self, p5, p7, c5, c7, high=80, mid=60):
+        account = card(active=True, **windows(p5, p7))
+        self.assertEqual(self.items(account, high, mid),
+                         [item("fiveHour", p5, c5), item("sevenDay", p7, c7)])
+
+    def test_both_under_the_middle(self):
+        self.check(9, 46, GREEN, GREEN)
+
+    def test_five_hour_at_80_only(self):
+        self.check(82, 51, RED, GREEN)
+
+    def test_seven_day_at_80_only(self):
+        self.check(51, 88, GREEN, RED)
+
+    def test_both_at_80(self):
+        self.check(85, 90, RED, RED)
+
+    def test_zero_is_gray(self):
+        self.check(0, 0, GRAY, GRAY)
+
+    def test_limits_of_main_qml(self):
+        cases = [(1, GREEN), (59, GREEN), (60, YELLOW), (79, YELLOW), (80, RED), (100, RED)]
+        for pct, color in cases:
+            with self.subTest(pct=pct):
+                self.check(pct, 9, color, GREEN)
+                self.check(9, pct, GREEN, color)
+
+    def test_limits_come_from_the_caller(self):
+        cases = [(69, GREEN), (70, YELLOW), (85, YELLOW), (89, YELLOW), (90, RED)]
+        for pct, color in cases:
+            with self.subTest(pct=pct):
+                self.check(pct, pct, color, color, high=90, mid=70)
+
+    def test_null_pct(self):
+        self.check(None, 46, GRAY, GREEN)
+        self.check(9, None, GREEN, GRAY)
+
+    def test_pct_that_is_not_a_number(self):
+        account = card(active=True, fiveHour={"pct": "50", "resetsAt": None}, sevenDay={"resetsAt": None})
+        self.assertEqual(self.items(account), [item("fiveHour", None, GRAY), item("sevenDay", None, GRAY)])
+
+    def test_missing_window(self):
+        account = card(active=True, **windows(9, 46))
+        del account["fiveHour"]
+        self.assertEqual(self.items(account), [item("fiveHour", None, GRAY), item("sevenDay", 46, GREEN)])
+        account = card(active=True, **windows(9, 46))
+        account["sevenDay"] = None
+        self.assertEqual(self.items(account), [item("fiveHour", 9, GREEN), item("sevenDay", None, GRAY)])
+
+    def test_no_account(self):
+        self.assertEqual(self.items(None), [item("fiveHour", None, GRAY), item("sevenDay", None, GRAY)])
+
+    def test_static_account(self):
+        # Codex has numbers (0 and 10) and Kiro its credits, but neither is the active Claude account
+        for account in (CODEX, kiro()):
+            with self.subTest(kind=account["kind"]):
+                self.assertEqual(self.items(account), [item("fiveHour", None, GRAY), item("sevenDay", None, GRAY)])
+
+    def test_labels_in_both_languages(self):
+        account = card(active=True, **windows(9, 46))
+        for lang in ("en", "pt_BR"):
+            with self.subTest(lang=lang):
+                found = self.items(account, 80, 60, lang)
+                self.assertEqual([i["label"] for i in found], ["5H", "7D"])
+                self.assertEqual([i["text"] for i in found], ["9%", "46%"])
+
+
+class CompactTipTest(JsTestCase):
+    """Tooltip of the compact form: the name of the active account (the panel does not show it) and the suggestion."""
+    path = LOGIC
+
+    def tip(self, account, suggested, error, lang="en"):
+        try:
+            return self.js.call("compactTip", account, suggested, error, lang)
+        except AssertionError as error:
+            if "of undefined" in str(error) and "apply" in str(error):
+                self.fail("logic.js has no function compactTip(account, suggested, errorMessage, lang)")
+            raise
+
+    def active(self, p5=9, p7=46, name="team-3"):
+        return card(active=True, name=name, email=f"{name}@example.com", rank=4, **windows(p5, p7))
+
+    def test_normal(self):
+        self.assertEqual(self.tip(self.active(), None, ""),
+                         {"main": "team-3", "sub": "5 hours: 9% · 7 days: 46%"})
+        self.assertEqual(self.tip(self.active(), None, "", "pt_BR"),
+                         {"main": "team-3", "sub": "5 horas: 9% · 7 dias: 46%"})
+
+    def test_with_suggestion(self):
+        suggested = card(name="team-1", rank=1)
+        self.assertEqual(self.tip(self.active(), suggested, ""),
+                         {"main": "team-3", "sub": "5 hours: 9% · 7 days: 46%\nSuggestion: switch to team-1."})
+        self.assertEqual(self.tip(self.active(), suggested, "", "pt_BR"),
+                         {"main": "team-3", "sub": "5 horas: 9% · 7 dias: 46%\nSugestão: trocar para team-1."})
+
+    def test_without_suggestion(self):
+        for error in ("", None):
+            with self.subTest(error=error):
+                self.assertNotIn("\n", self.tip(self.active(), None, error)["sub"])
+
+    def test_no_account(self):
+        self.assertEqual(self.tip(None, None, ""), {"main": "ccdeck", "sub": "No active account"})
+        self.assertEqual(self.tip(None, None, "", "pt_BR"), {"main": "ccdeck", "sub": "Nenhuma conta ativa"})
+
+    def test_no_account_with_suggestion(self):
+        self.assertEqual(self.tip(None, card(name="team-1", rank=1), ""),
+                         {"main": "ccdeck", "sub": "No active account\nSuggestion: switch to team-1."})
+
+    def test_with_error(self):
+        error = "ccswap list failed: boom"
+        self.assertEqual(self.tip(self.active(), None, error),
+                         {"main": "team-3", "sub": "5 hours: 9% · 7 days: 46%\n" + error})
+        self.assertEqual(self.tip(None, None, error), {"main": "ccdeck", "sub": "No active account\n" + error})
+
+    def test_with_suggestion_and_error(self):
+        error = "O ccswap list falhou: boom"
+        self.assertEqual(self.tip(self.active(), card(name="team-1", rank=1), error, "pt_BR"),
+                         {"main": "team-3",
+                          "sub": "5 horas: 9% · 7 dias: 46%\nSugestão: trocar para team-1.\n" + error})
+
+    def test_window_without_data(self):
+        self.assertEqual(self.tip(self.active(None, 46), None, "")["sub"], "5 hours: — · 7 days: 46%")
+        account = self.active()
+        del account["sevenDay"]
+        self.assertEqual(self.tip(account, None, "")["sub"], "5 hours: 9% · 7 days: —")
+        self.assertEqual(self.tip(self.active(0, 0), None, "")["sub"], "5 hours: 0% · 7 days: 0%")
+
+    def test_name_with_hyphens_as_it_is(self):
+        # a tooltip is not a wrapping text: the names keep their plain hyphens
+        name, other = "shared-account-long-name", "team-1"
+        tip = self.tip(self.active(name=name), card(name=other, rank=1), "")
+        self.assertEqual(tip["main"], name)
+        self.assertTrue(tip["sub"].endswith("Suggestion: switch to team-1."))
+        self.assertNotIn("‑", tip["main"] + tip["sub"])
+
+
 def tr_keys():
     """English texts passed as literals to Tr.tr(lang, "...") in the QML and JS of the widget, with the file."""
     keys = []
@@ -642,6 +822,19 @@ class TranslationTest(JsTestCase):
         for key, value in KIRO_TEXTS.items():
             with self.subTest(key=key):
                 self.assertEqual(catalog.get(key), value)
+
+    def test_compact_texts_have_pt_br(self):
+        catalog = self.js.get("CATALOG")["pt_BR"]
+        for key, value in COMPACT_TEXTS.items():
+            with self.subTest(key=key):
+                self.assertEqual(catalog.get(key), value)
+
+    def test_compact_texts_are_used(self):
+        # the keys of the compact form are passed to Tr.tr in the widget (logic.js or CompactView.qml)
+        used = {key for _, key in tr_keys()}
+        for key in COMPACT_TEXTS:
+            with self.subTest(key=key):
+                self.assertTrue(key in used, f"{key!r} is not passed to Tr.tr in logic.js or a .qml")
 
     def test_expired_word(self):
         self.assertEqual(self.js.get("CATALOG")["pt_BR"].get("expired"), "vencido")

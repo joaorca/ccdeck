@@ -9,6 +9,10 @@ Unofficial; built for [ccswap](https://github.com/errhythm/ccswap).
 
 ![ccdeck](docs/screenshot.png)
 
+In a panel, ccdeck shows only the two windows of the active account; a click opens the cards:
+
+![ccdeck in a panel](docs/panel.png)
+
 ## Requirements
 
 - KDE Plasma 6 and `kpackagetool6`.
@@ -36,7 +40,8 @@ git clone https://github.com/joaorca/ccdeck && cd ccdeck
 kpackagetool6 --type Plasma/Applet --install ./package/
 ```
 
-Then right-click the desktop, open **Add or Manage Widgets**, search for **ccdeck** and drag it to the desktop.
+Then right-click the desktop, open **Add or Manage Widgets**, search for **ccdeck** and drag it to the desktop or
+to a panel.
 
 To update after a change in `package/`:
 
@@ -46,7 +51,7 @@ kpackagetool6 --type Plasma/Applet --upgrade ./package/
 
 If the old version keeps showing, restart the Plasma shell (`systemctl --user restart plasma-plasmashell.service`).
 
-To remove, take the widget off the desktop and run:
+To remove, take the widget off the desktop or panel and run:
 
 ```bash
 kpackagetool6 --type Plasma/Applet --remove io.github.joaorca.ccdeck
@@ -78,6 +83,15 @@ widget. Remove the old one, install this one and add it to the desktop again.
   below it ("1,820 of 10,000 · renews Dec 1"); the subtitle shows the plan and the day of the last read. A plan
   without a limit shows **—** and the credits used. Before the first good read, the card shows **Not read yet**.
   When the last read failed, the card keeps the last good read, the subtitle turns yellow and the tooltip says why.
+
+## In a panel
+
+- On a horizontal or vertical panel, ccdeck shows **5H** and **7D** of the active account, each with a thin bar, in
+  the same colors as the cards. **—** means no data (or no active account).
+- Hover to see the account name, both windows and the suggested account (and the error, if the last read failed).
+- Click to open the cards in a popup; click again, or outside it, to close it.
+- Each copy of the widget has its own settings and its own 80% notification. If you keep one on the desktop and one
+  in a panel, set the shared accounts in both, and expect the notification twice.
 
 ## Settings
 
